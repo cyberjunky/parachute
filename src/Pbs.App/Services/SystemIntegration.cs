@@ -233,7 +233,18 @@ public static class Shell
                 DataFolderSecurity.GrantRead(AppPaths.LogsDirectory, me);
         }
         catch (Exception) { }
-        Open(path);
+        if (Directory.Exists(path)) OpenFolder(path);
+        else Open(path);
+    }
+
+    /// <summary>
+    /// Opens a folder in Explorer. A plain shell "open" of a folder from an elevated process can silently do
+    /// nothing; explorer.exe hands the folder to the user's own (unelevated) Explorer instead.
+    /// </summary>
+    public static void OpenFolder(string folder)
+    {
+        try { Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"\"{folder}\"")); }
+        catch (Exception) { }
     }
 
     public static void Open(string pathOrUrl)

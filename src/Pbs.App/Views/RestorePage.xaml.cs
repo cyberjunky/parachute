@@ -406,7 +406,7 @@ public sealed partial class RestorePage : Page
         {
             case RunOutcome.Success:
                 App.MainWindow!.ShowInfo(InfoBarSeverity.Success, "Restore complete", summary);
-                if (options.Value.Target is { } t) Shell.Open(t);
+                if (options.Value.Target is { } t) Shell.OpenFolder(t);
                 break;
             case RunOutcome.Warning:
                 await Ui.MessageAsync("Restore completed with problems",

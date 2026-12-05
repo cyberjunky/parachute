@@ -212,6 +212,17 @@ dotnet test --project tests\Pbs.Core.Tests -p:Platform=x64 --filter "ClassName~S
 
 **Debug builds.** `Parachute.exe --no-elevate` runs without UAC; settings are then read-only. Add `--side-by-side` to run next to an installed copy without a tray icon.
 
+### Releases
+
+Every push and pull request is built and tested by GitHub Actions. To publish a release, bump `<Version>` in `Directory.Build.props`, add a section for it to [CHANGELOG.md](CHANGELOG.md), then push a matching tag:
+
+```powershell
+git tag v1.1.1
+git push origin v1.1.1
+```
+
+The release workflow builds and tests both architectures, signs the packages with the certificate in the `SIGNING_PFX` / `SIGNING_PASSWORD` secrets, and attaches the `.msix` files and `Parachute.cer` to a GitHub release, with that version's changelog section as notes.
+
 ### Project layout
 
 | Project | Contents |

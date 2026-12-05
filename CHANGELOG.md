@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to Parachute are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [1.1.1] - 2026-12-05
+
+### Fixed
+
+- *Open logs folder* and opening a run's log failed with "Access is denied". Explorer and Notepad never run elevated, so the app now gives your own account read-only access to the logs folder when you open it. The rest of the data folder stays limited to Administrators and SYSTEM.
+- *Settings → Open data folder* is now *Open logs folder*, for the same reason.
+- Opening a folder from the app (logs, a restore target) could silently do nothing; folders now always open in Explorer.
+
+### Added
+
+- Automatic builds and tests on GitHub, and signed releases with x64 and ARM64 packages when a version tag is pushed.
+
+## 1.1.0 - 2026-12-05
+
+### Changed
+
+- Renamed to **Parachute**: `Parachute.exe` and `ParachuteService.exe`, service and package name `Parachute`, data in `%ProgramData%\Parachute`. Installing over the old *ProxmoxBackupClient* package removes it and moves your jobs, servers, secrets and history along.
+- The sign-in task starts the app from the package install folder instead of the per-user app alias.
+
+### Security
+
+- The data folder is checked before use. A folder made by another user, or one containing a junction or symbolic link, is renamed aside and a new one is created.
+- Restores never write through a junction or symbolic link in the destination path.
+- The app only talks to a named pipe served by the Parachute service, and the service refuses to start its pipe if another process already owns the name.
+- Stricter checks on record sizes in backup archives.
+- The package signing key is created non-exportable.
+
+## 1.0.3 - 2026-12-05
+
+- First version in this repository: backup jobs with Volume Shadow Copy, scheduling, restore, the notification area icon and the MSIX package.
+
+[1.1.1]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.1
