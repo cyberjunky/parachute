@@ -1,0 +1,113 @@
+<Window x:Class="Pbs.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Parachute">
+  <Window.SystemBackdrop>
+    <MicaBackdrop />
+  </Window.SystemBackdrop>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <TitleBar x:Name="AppTitleBar"
+              Title="Parachute"
+              Subtitle="Proxmox Backup Client"
+              IsBackButtonVisible="{x:Bind ContentFrame.CanGoBack, Mode=OneWay}"
+              IsPaneToggleButtonVisible="True"
+              BackRequested="OnBackRequested"
+              PaneToggleRequested="OnPaneToggleRequested">
+      <TitleBar.IconSource>
+        <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon.png" />
+      </TitleBar.IconSource>
+    </TitleBar>
+
+    <NavigationView x:Name="Nav"
+                    Grid.Row="1"
+                    IsBackButtonVisible="Collapsed"
+                    IsPaneToggleButtonVisible="False"
+                    IsSettingsVisible="True"
+                    PaneDisplayMode="Left"
+                    OpenPaneLength="240"
+                    SelectionChanged="OnNavigationSelectionChanged">
+      <NavigationView.MenuItems>
+        <NavigationViewItem Content="Home" Tag="home">
+          <NavigationViewItem.Icon><FontIcon Glyph="&#xE80F;" /></NavigationViewItem.Icon>
+        </NavigationViewItem>
+        <NavigationViewItem Content="Backup jobs" Tag="jobs">
+          <NavigationViewItem.Icon><FontIcon Glyph="&#xE898;" /></NavigationViewItem.Icon>
+        </NavigationViewItem>
+        <NavigationViewItem Content="Restore" Tag="restore">
+          <NavigationViewItem.Icon><FontIcon Glyph="&#xE777;" /></NavigationViewItem.Icon>
+        </NavigationViewItem>
+        <NavigationViewItem Content="Activity" Tag="activity">
+          <NavigationViewItem.Icon><FontIcon Glyph="&#xE81C;" /></NavigationViewItem.Icon>
+        </NavigationViewItem>
+        <NavigationViewItem Content="Servers" Tag="servers">
+          <NavigationViewItem.Icon><FontIcon Glyph="&#xE968;" /></NavigationViewItem.Icon>
+        </NavigationViewItem>
+      </NavigationView.MenuItems>
+
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <InfoBar x:Name="GlobalInfo" Margin="36,12,36,0" IsOpen="False" />
+        <Frame x:Name="ContentFrame" Grid.Row="1" Navigated="OnFrameNavigated" />
+      </Grid>
+    </NavigationView>
+
+    <!-- Asks for a donation once in a while (DonatePrompt decides when). A card in the corner that never
+         blocks the window: no overlay, no focus taken, and everything keeps working while it shows. -->
+    <Border x:Name="DonateCard" Grid.Row="1" Visibility="Collapsed"
+            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16" Width="320"
+            Padding="20,20,20,8" CornerRadius="12" BorderThickness="1"
+            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            Translation="0,0,32"
+            AutomationProperties.Name="Support Parachute"
+            AutomationProperties.LandmarkType="Custom">
+      <Border.Shadow>
+        <ThemeShadow />
+      </Border.Shadow>
+      <Grid>
+        <StackPanel Spacing="8">
+          <Grid Width="64" Height="64" HorizontalAlignment="Center">
+            <Ellipse Fill="#F2F4F7" />
+            <Ellipse Stroke="{ThemeResource CardStrokeColorDefaultBrush}" StrokeThickness="2" AutomationProperties.Name="cyberjunky">
+              <Ellipse.Fill>
+                <ImageBrush ImageSource="ms-appx:///Assets/DonateAvatar.png" Stretch="UniformToFill" />
+              </Ellipse.Fill>
+            </Ellipse>
+          </Grid>
+          <TextBlock Text="Parachute is free and open source" HorizontalAlignment="Center" TextAlignment="Center"
+                     TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}" />
+          <TextBlock Text="If it's useful to you, please consider supporting its development."
+                     HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,0,0,4" />
+          <Button Content="Donate via PayPal" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch"
+                  MinHeight="40" Click="OnDonatePayPal" />
+          <Button Content="Sponsor on GitHub" HorizontalAlignment="Stretch" MinHeight="40" Click="OnDonateGitHub" />
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <HyperlinkButton Content="Maybe later" HorizontalAlignment="Center" MinHeight="40" Click="OnDonateLater" />
+            <HyperlinkButton Grid.Column="1" Content="Don't show again" HorizontalAlignment="Center" MinHeight="40"
+                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" Click="OnDonateNever" />
+          </Grid>
+        </StackPanel>
+        <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-14,-14,0" Width="40" Height="40"
+                Padding="0" Background="Transparent" BorderThickness="0" Click="OnDonateLater"
+                AutomationProperties.Name="Close" ToolTipService.ToolTip="Close">
+          <FontIcon Glyph="&#xE711;" FontSize="12" />
+        </Button>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

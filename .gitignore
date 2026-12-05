@@ -1,0 +1,15 @@
+# Build output
+bin/
+obj/
+artifacts/
+TestResults/
+
+# IDE
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Never commit signing keys or certificates
+*.pfx
+*.cer

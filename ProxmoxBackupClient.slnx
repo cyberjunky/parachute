@@ -1,0 +1,14 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="ARM64" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/Pbs.App/Pbs.App.csproj" />
+    <Project Path="src/Pbs.Core/Pbs.Core.csproj" />
+    <Project Path="src/Pbs.Service/Pbs.Service.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Pbs.Core.Tests/Pbs.Core.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,268 @@
+using Pbs.Core.Backup;
+using Pbs.Core.Formats;
+using Pbs.Core.Logging;
+using Pbs.Core.Protocol;
+using Pbs.Core.Pxar;
+
+namespace Pbs.Core.Restore;
+
+/// <summary>Identifies one snapshot: host/&lt;id&gt;/&lt;time&gt; in a datastore (and namespace).</summary>
+public sealed record SnapshotRef(string BackupType, string BackupId, long BackupTime)
+{
+    public DateTimeOffset Time => DateTimeOffset.FromUnixTimeSeconds(BackupTime);
+    public override string ToString() => $"{BackupType}/{BackupId}/{Time.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}";
+}
+
+/// <summary>
+/// An open snapshot: one reader session plus the pxar archives in it. Keep it open while the
+/// user browses; every listing reuses the session and the chunk cache.
+/// </summary>
+public sealed class SnapshotBrowser : IAsyncDisposable
+{
+    private readonly BackupReaderSession _session;
+    private readonly Dictionary<string, PxarReader> _readers = new(StringComparer.Ordinal);
+
+    private SnapshotBrowser(BackupReaderSession session, SnapshotRef snapshot, List<string> archives)
+    {
+        _session = session;
+        Snapshot = snapshot;
+        Archives = archives;
+    }
+
+    public SnapshotRef Snapshot { get; }
+
+    /// <summary>
+    /// pxar archives in the snapshot: files.mpxar.didx (split; its payload archive is opened with it),
+    /// files.pxar.didx from earlier versions, or e.g. root.pxar.didx from the Linux client.
+    /// </summary>
+    public IReadOnlyList<string> Archives { get; }
+
+    public static async Task<SnapshotBrowser> OpenAsync(PbsEndpoint ep, SnapshotRef snapshot, CancellationToken ct = default)
+    {
+        var session = await BackupReaderSession.OpenAsync(ep, snapshot.BackupType, snapshot.BackupId, snapshot.BackupTime, ct);
+        try
+        {
+            var manifest = await session.DownloadManifestAsync(ct);
+            if (manifest.Files.Any(f => f.CryptMode is "encrypt"))
+                throw new NotSupportedException("This snapshot is encrypted. Encrypted backups are not supported.");
+            var names = manifest.Files.Select(f => f.Filename).ToHashSet(StringComparer.Ordinal);
+            var archives = names
+                .Where(n => n.EndsWith(".pxar.didx", StringComparison.Ordinal)
+                            || n.EndsWith(".mpxar.didx", StringComparison.Ordinal) && names.Contains(PayloadName(n)))
+                .OrderBy(n => n is BackupEngine.MetadataArchiveName or BackupEngine.ArchiveName ? 0 : 1)
+                .ThenBy(n => n, StringComparer.Ordinal)
+                .ToList();
+            if (archives.Count == 0)
+                throw new NotSupportedException("This snapshot contains no file archive (it may be a VM or container image).");
+            return new SnapshotBrowser(session, snapshot, archives);
+        }
+        catch
+        {
+            await session.DisposeAsync();
+            throw;
+        }
+    }
+
+    public async Task<PxarReader> GetReaderAsync(string archive, CancellationToken ct = default)
+    {
+        if (_readers.TryGetValue(archive, out var r)) return r;
+        var index = await _session.DownloadDynamicIndexAsync(archive, ct);
+        if (archive.EndsWith(".mpxar.didx", StringComparison.Ordinal))
+        {
+            var payload = await _session.DownloadDynamicIndexAsync(PayloadName(archive), ct);
+            r = new PxarReader(new RemoteArchive(_session, index), new RemoteArchive(_session, payload));
+        }
+        else
+        {
+            r = new PxarReader(new RemoteArchive(_session, index));
+        }
+        _readers[archive] = r;
+        return r;
+    }
+
+    /// <summary>files.mpxar.didx → files.ppxar.didx</summary>
+    public static string PayloadName(string metadataArchive) =>
+        metadataArchive[..^".mpxar.didx".Length] + ".ppxar.didx";
+
+    public ValueTask DisposeAsync() => _session.DisposeAsync();
+}
+
+public enum OverwriteMode { Overwrite, SkipExisting }
+
+public sealed record RestoreItem(string Archive, PxarEntry Entry);
+
+public sealed record RestoreProgress(long BytesDone, long BytesTotal, long FilesDone, long FilesTotal, long Errors, string? Current);
+
+public sealed record RestoreResult(RunOutcome Outcome, long Files, long Bytes, long Errors, string? Error);
+
+public static class RestoreEngine
+{
+    /// <summary>
+    /// Restores entries. With <paramref name="targetFolder"/> null, items go back to their original
+    /// location (archive path /C/Users/... → C:\Users\...). Otherwise each item is placed inside the target folder.
+    /// </summary>
+    public static async Task<RestoreResult> RunAsync(
+        SnapshotBrowser browser,
+        IReadOnlyList<RestoreItem> items,
+        string? targetFolder,
+        OverwriteMode overwrite,
+        IJobLog log,
+        Action<RestoreProgress>? onProgress,
+        CancellationToken ct)
+    {
+        long bytesDone = 0, filesDone = 0, errors = 0;
+        string? current = null;
+        long bytesTotal = 0, filesTotal = 0;
+        using var timer = new Timer(_ => onProgress?.Invoke(new RestoreProgress(
+            Interlocked.Read(ref bytesDone), bytesTotal, filesDone, filesTotal, errors, current)), null, 300, 300);
+
+        try
+        {
+            // Pass 1: plan (walks directory metadata only).
+            var plan = new List<(PxarReader Reader, PxarEntry Entry, string Destination)>();
+            foreach (var item in items)
+            {
+                var reader = await browser.GetReaderAsync(item.Archive, ct);
+                string dest = targetFolder is null
+                    ? OriginalLocation(item.Entry.Path) ?? throw new InvalidOperationException(
+                        $"'{item.Entry.Path}' has no original Windows location; choose a target folder.")
+                    : Path.Combine(targetFolder, SafeName(item.Entry.Name.Length > 0 ? item.Entry.Name : "restore"));
+                await PlanAsync(reader, item.Entry, dest, plan, ct);
+            }
+            filesTotal = plan.Count(p => p.Entry.Kind == PxarKind.File);
+            bytesTotal = plan.Where(p => p.Entry.Kind == PxarKind.File).Sum(p => p.Entry.Size);
+            log.Info($"Restoring {filesTotal:N0} files, {Format.Bytes(bytesTotal)}");
+
+            // Pass 2: create folders and files, then apply folder times (children change them).
+            var folders = new List<(PxarEntry Entry, string Destination)>();
+            foreach (var (reader, entry, dest) in plan)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    switch (entry.Kind)
+                    {
+                        case PxarKind.Directory:
+                            Directory.CreateDirectory(dest);
+                            folders.Add((entry, dest));
+                            break;
+                        case PxarKind.File:
+                            current = dest;
+                            if (await RestoreFileAsync(reader, entry, dest, overwrite, n => Interlocked.Add(ref bytesDone, n), ct))
+                                filesDone++;
+                            else
+                                Interlocked.Add(ref bytesDone, entry.Size);
+                            break;
+                        default:
+                            log.Info($"Skipped {entry.Kind.ToString().ToLowerInvariant()} {entry.Path}");
+                            break;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    errors++;
+                    log.Warning($"{dest}: {ex.Message}");
+                }
+            }
+            for (int i = folders.Count - 1; i >= 0; i--)
+                ApplyMetadata(folders[i].Destination, folders[i].Entry.Stat, directory: true);
+
+            var outcome = errors > 0 ? RunOutcome.Warning : RunOutcome.Success;
+            log.Info($"Restore finished: {filesDone:N0} files, {errors:N0} errors");
+            onProgress?.Invoke(new RestoreProgress(bytesDone, bytesTotal, filesDone, filesTotal, errors, null));
+            return new RestoreResult(outcome, filesDone, bytesDone, errors, null);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            log.Warning("Restore cancelled");
+            return new RestoreResult(RunOutcome.Cancelled, filesDone, bytesDone, errors, "Cancelled");
+        }
+        catch (Exception ex)
+        {
+            log.Error($"Restore failed: {ex.Message}");
+            return new RestoreResult(RunOutcome.Failed, filesDone, bytesDone, errors, ex.Message);
+        }
+    }
+
+    private static async Task PlanAsync(PxarReader reader, PxarEntry entry, string dest,
+        List<(PxarReader, PxarEntry, string)> plan, CancellationToken ct)
+    {
+        plan.Add((reader, entry, dest));
+        if (!entry.IsDirectory) return;
+        foreach (var child in await reader.ListAsync(entry, ct))
+            await PlanAsync(reader, child, Path.Combine(dest, SafeName(child.Name)), plan, ct);
+    }
+
+    private static async Task<bool> RestoreFileAsync(PxarReader reader, PxarEntry entry, string dest,
+        OverwriteMode overwrite, Action<int> progress, CancellationToken ct)
+    {
+        if (File.Exists(dest))
+        {
+            if (overwrite == OverwriteMode.SkipExisting) return false;
+            File.SetAttributes(dest, FileAttributes.Normal);
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+
+        string temp = dest + ".pbs-restore";
+        await using (var fs = new FileStream(temp, new FileStreamOptions
+        {
+            Mode = FileMode.Create,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            PreallocationSize = entry.Size,
+            Options = FileOptions.SequentialScan,
+            BufferSize = 0,
+        }))
+        {
+            await reader.CopyPayloadAsync(entry, fs, progress, ct);
+        }
+        File.Move(temp, dest, overwrite: true);
+        ApplyMetadata(dest, entry.Stat, directory: false);
+        return true;
+    }
+
+    private static void ApplyMetadata(string path, PxarStat stat, bool directory)
+    {
+        try
+        {
+            var mtime = stat.MTime.UtcDateTime;
+            if (directory) Directory.SetLastWriteTimeUtc(path, mtime);
+            else File.SetLastWriteTimeUtc(path, mtime);
+
+            var attrs = directory ? FileAttributes.Directory : FileAttributes.Normal;
+            if ((stat.Flags & PxarFormat.FlagHidden) != 0) attrs |= FileAttributes.Hidden;
+            if ((stat.Flags & PxarFormat.FlagSystem) != 0) attrs |= FileAttributes.System;
+            if ((stat.Flags & PxarFormat.FlagArchive) != 0) attrs |= FileAttributes.Archive;
+            if (!directory && (stat.Mode & PxarFormat.ModeOwnerWrite) == 0) attrs |= FileAttributes.ReadOnly;
+            if (attrs is not (FileAttributes.Directory or FileAttributes.Normal))
+                File.SetAttributes(path, attrs);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* data matters more than metadata */ }
+    }
+
+    /// <summary>/C/Users/x → C:\Users\x for archives written by this client; null otherwise.</summary>
+    public static string? OriginalLocation(string archivePath)
+    {
+        var parts = archivePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0 || parts[0].Length != 1 || !char.IsAsciiLetter(parts[0][0])) return null;
+        return parts[0].ToUpperInvariant() + @":\" + string.Join('\\', parts.Skip(1).Select(SafeName));
+    }
+
+    private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    /// <summary>Makes a name from any archive (e.g. Linux) valid on Windows.</summary>
+    public static string SafeName(string name)
+    {
+        var chars = name.Select(c => c < 32 || "<>:\"/\\|?*".Contains(c) ? '_' : c).ToArray();
+        var s = new string(chars);
+        if (s is "" or "." or "..") s = "_";
+        if (s.EndsWith('.') || s.EndsWith(' ')) s = s[..^1] + "_";
+        string stem = s.Split('.')[0];
+        if (Reserved.Contains(stem)) s = "_" + s;
+        return s;
+    }
+}

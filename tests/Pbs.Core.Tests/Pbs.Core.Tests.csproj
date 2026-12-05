@@ -1,0 +1,8 @@
+<Project Sdk="MSTest.Sdk/4.5.3">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Pbs.Core\Pbs.Core.csproj" />
+  </ItemGroup>
+</Project>

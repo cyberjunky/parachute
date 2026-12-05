@@ -1,0 +1,194 @@
+using System.Threading.Channels;
+using Pbs.Core.Backup;
+using Pbs.Core.Config;
+using Pbs.Core.Ipc;
+using Pbs.Core.Logging;
+using CoreLogLevel = Pbs.Core.Logging.LogLevel;
+
+namespace Pbs.Service;
+
+/// <summary>Runs backup jobs one at a time from a queue and publishes live status.</summary>
+public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
+{
+    private readonly Channel<Guid> _queue = Channel.CreateUnbounded<Guid>();
+    private readonly Lock _lock = new();
+    private readonly HashSet<Guid> _queued = [];
+    private ActiveRun? _active;
+    private CancellationTokenSource? _activeCts;
+
+    public DateTime Started { get; } = DateTime.Now;
+
+    /// <summary>Queues a job unless it is already queued or running.</summary>
+    public bool Enqueue(Guid jobId, string reason)
+    {
+        lock (_lock)
+        {
+            if (_active?.JobId == jobId || !_queued.Add(jobId)) return false;
+        }
+        logger.LogInformation("Queued job {JobId} ({Reason})", jobId, reason);
+        _queue.Writer.TryWrite(jobId);
+        return true;
+    }
+
+    public bool Cancel(Guid jobId)
+    {
+        lock (_lock)
+        {
+            if (_queued.Remove(jobId)) return true;
+            if (_active?.JobId == jobId) { _activeCts?.Cancel(); return true; }
+        }
+        return false;
+    }
+
+    public (ActiveRun? Active, List<Guid> Queued) Snapshot()
+    {
+        lock (_lock) return (_active, [.. _queued]);
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        ApplyLogRetention(ConfigStore.Load().Settings.LogRetentionDays);
+        await foreach (var jobId in _queue.Reader.ReadAllAsync(stoppingToken))
+        {
+            lock (_lock)
+            {
+                if (!_queued.Remove(jobId)) continue;   // cancelled while queued
+            }
+            try
+            {
+                await RunJobAsync(jobId, stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Unexpected failure running job {JobId}", jobId);
+            }
+        }
+    }
+
+    private async Task RunJobAsync(Guid jobId, CancellationToken stoppingToken)
+    {
+        var config = ConfigStore.Load();
+        var job = config.FindJob(jobId);
+        if (job is null)
+        {
+            logger.LogWarning("Job {JobId} no longer exists", jobId);
+            return;
+        }
+
+        string logFile = Path.Combine(AppPaths.LogsDirectory, DateTime.Now.ToString("yyyy-MM"),
+            $"{SafeFileName(job.Name)}_{DateTime.Now:yyyyMMdd-HHmmss}.log");
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var started = DateTime.Now;
+        string? lastMessage = null;
+
+        var stats = new BackupProgress("Starting", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null);
+        lock (_lock)
+        {
+            _active = new ActiveRun(job.Id, job.Name, started, stats, null);
+            _activeCts = cts;
+        }
+        UpdateState(job.Id, s => { s.LastStarted = started; s.LastLogFile = logFile; });
+
+        BackupResult result;
+        using (var log = new FileJobLog(logFile, (level, msg) =>
+        {
+            if (level >= CoreLogLevel.Info) lastMessage = msg;
+        }))
+        {
+            log.Info($"Job '{job.Name}' started by Parachute service {Version}");
+            try
+            {
+                var endpoint = SecretStore.Endpoint(config, job);
+                var request = new BackupRequest(endpoint, job.BackupId, job.Sources, job.Excludes,
+                    job.UseVss, job.UseDefaultExcludes, job.Retention, Math.Clamp(config.Settings.UploadConcurrency, 1, 32),
+                    job.ReuseUnchangedFiles, job.VerifyAfterBackup, UploadThrottle.FromMegabits(config.Settings.UploadLimitMbps));
+                result = await BackupEngine.RunAsync(request, log, p =>
+                {
+                    lock (_lock)
+                        if (_active?.JobId == job.Id) _active = _active with { Progress = p, LastMessage = lastMessage };
+                }, cts.Token);
+            }
+            catch (Exception ex)
+            {
+                log.Error(ex.Message);
+                result = new BackupResult(RunOutcome.Failed, started, DateTimeOffset.Now, null, stats, ex.Message);
+            }
+            var elapsed = result.Finished - result.Started;
+            log.Info($"Finished: {result.Outcome} after {Format.Duration(elapsed)}; read {Format.Bytes(result.Final.BytesRead)} " +
+                     $"({Format.Rate(result.Final.BytesRead, elapsed)}), uploaded {Format.Bytes(result.Final.BytesUploaded)}");
+        }
+
+        UpdateState(job.Id, s =>
+        {
+            s.LastFinished = result.Finished.LocalDateTime;
+            s.LastOutcome = result.Outcome;
+            s.LastError = result.Error;
+            if (result.SnapshotTime is { } t) s.LastSnapshotTime = t;
+            if (result.Outcome is RunOutcome.Success or RunOutcome.Warning) s.LastSuccess = result.Finished.LocalDateTime;
+        });
+        RunHistory.Append(new RunRecord(job.Id, job.Name, "Backup", started, result.Finished.LocalDateTime, result.Outcome,
+            result.Error, result.Final.BytesRead, result.Final.BytesUploaded, result.Final.Files, result.Final.Warnings,
+            result.SnapshotTime, logFile));
+        ApplyLogRetention(config.Settings.LogRetentionDays);
+
+        // Event Log entries let monitoring tools pick up failures (Application log, source "ProxmoxBackupClient").
+        switch (result.Outcome)
+        {
+            case RunOutcome.Success:
+                logger.LogInformation("Backup job '{Job}' completed: {Files} files, {Uploaded} uploaded", job.Name, result.Final.Files, Format.Bytes(result.Final.BytesUploaded));
+                break;
+            case RunOutcome.Warning:
+                logger.LogWarning("Backup job '{Job}' completed with {Warnings} warning(s). Log: {Log}", job.Name, result.Final.Warnings, logFile);
+                break;
+            case RunOutcome.Cancelled:
+                logger.LogWarning("Backup job '{Job}' was cancelled", job.Name);
+                break;
+            default:
+                logger.LogError("Backup job '{Job}' failed: {Error}. Log: {Log}", job.Name, result.Error, logFile);
+                break;
+        }
+
+        lock (_lock)
+        {
+            _active = null;
+            _activeCts = null;
+        }
+    }
+
+    /// <summary>Removes runs and logs older than Settings → Keep run logs for (days).</summary>
+    private void ApplyLogRetention(int days)
+    {
+        try
+        {
+            int removed = RunHistory.ApplyRetention(Math.Clamp(days, 7, 3650));
+            if (removed > 0) logger.LogInformation("Removed {Count} run(s) older than {Days} days from the history", removed, days);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Old runs and logs could not be cleaned up");
+        }
+    }
+
+    private static readonly Lock StateLock = new();
+
+    public static void UpdateState(Guid jobId, Action<JobState> update)
+    {
+        lock (StateLock)
+        {
+            var all = StateStore.Load();
+            if (!all.TryGetValue(jobId, out var s)) all[jobId] = s = new JobState();
+            update(s);
+            StateStore.Save(all);
+        }
+    }
+
+    public static string Version =>
+        typeof(JobRunner).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+
+    private static string SafeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var s = new string([.. name.Select(c => invalid.Contains(c) ? '_' : c)]).Trim();
+        return s.Length == 0 ? "job" : s;
+    }
+}
