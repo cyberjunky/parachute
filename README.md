@@ -224,7 +224,7 @@ dotnet test --project tests\Pbs.Core.Tests -p:Platform=x64 --filter "ClassName~S
 
 **Debug builds.** `Parachute.exe --no-elevate` runs without UAC; settings are then read-only. Add `--side-by-side` to run next to an installed copy without a tray icon.
 
-### Screenshots
+### Making the screenshots
 
 The screenshots come from a Debug build in demo mode, which runs on made-up servers, jobs and history in a folder of its own and never contacts a server or the real service:
 
