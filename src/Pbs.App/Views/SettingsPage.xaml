@@ -56,7 +56,7 @@
           <TextBlock Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,-6,0,0"
                      Text="0 means no limit. Applies to all backups from the next run on; use it to keep the network usable during backups." />
           <NumberBox x:Name="LogDaysBox" Header="Keep run logs for (days)" Minimum="7" Maximum="3650" SpinButtonPlacementMode="Inline" Width="220" HorizontalAlignment="Left" ValueChanged="OnNumberChanged" />
-          <HyperlinkButton Content="Open data folder" Click="OnOpenDataFolder" Padding="0" />
+          <HyperlinkButton Content="Open logs folder" Click="OnOpenLogsFolder" Padding="0" />
         </StackPanel>
       </Border>
 

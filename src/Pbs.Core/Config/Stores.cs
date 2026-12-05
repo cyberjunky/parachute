@@ -90,7 +90,7 @@ public static class AppPaths
         // Someone could have created the folder between the check and Create (which then succeeds silently).
         if (!DataFolderSecurity.IsTrusted(root, out string after))
             throw new UnauthorizedAccessException($"{root} cannot be used because {after}.");
-        DataFolderSecurity.ResetChildAcls(dir);
+        DataFolderSecurity.ResetChildAcls(dir, readableFolder: LogsDirectory);
 
         foreach (string sub in new[] { SecretsDirectory, LogsDirectory })
         {

@@ -220,6 +220,22 @@ public static class Notifications
 
 public static class Shell
 {
+    /// <summary>
+    /// Opens the logs folder or a log in Explorer / the default editor. Those run without elevation, so this
+    /// account first gets read-only access to the logs (the rest of the data folder stays admin-only).
+    /// </summary>
+    public static void OpenLog(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.LogsDirectory);
+            if (Elevation.IsElevated && WindowsIdentity.GetCurrent().User is { } me)
+                DataFolderSecurity.GrantRead(AppPaths.LogsDirectory, me);
+        }
+        catch (Exception) { }
+        Open(path);
+    }
+
     public static void Open(string pathOrUrl)
     {
         try { Process.Start(new ProcessStartInfo(pathOrUrl) { UseShellExecute = true }); }

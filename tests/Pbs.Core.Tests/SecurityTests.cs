@@ -110,4 +110,33 @@ public sealed class SecurityTests
         Assert.IsNotNull(Native.Win32.ServiceProcessId("EventLog"));
         Assert.IsNull(Native.Win32.ServiceProcessId("Parachute-no-such-service"));
     }
+
+    [TestMethod]
+    public void ResetChildAcls_KeepsOnlyReadOnlyGrantsOnTheLogs()
+    {
+        var me = WindowsIdentity.GetCurrent().User!;
+        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        string logs = Path.Combine(_root, "logs"), secrets = Path.Combine(_root, "secrets");
+        Directory.CreateDirectory(logs);
+        Directory.CreateDirectory(secrets);
+        DataFolderSecurity.GrantRead(logs, me);
+        DataFolderSecurity.GrantRead(secrets, me);
+        AddRule(logs, users, System.Security.AccessControl.FileSystemRights.Modify);
+
+        DataFolderSecurity.ResetChildAcls(new DirectoryInfo(_root), readableFolder: logs);
+
+        CollectionAssert.AreEqual(new[] { me }, Explicit(logs));       // read grant kept, write grant gone
+        Assert.AreEqual(0, Explicit(secrets).Length);                    // nothing explicit anywhere else
+
+        static void AddRule(string dir, SecurityIdentifier sid, System.Security.AccessControl.FileSystemRights rights)
+        {
+            var info = new DirectoryInfo(dir);
+            var sec = info.GetAccessControl();
+            sec.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(sid, rights, System.Security.AccessControl.AccessControlType.Allow));
+            info.SetAccessControl(sec);
+        }
+        static SecurityIdentifier[] Explicit(string dir) => new DirectoryInfo(dir).GetAccessControl()
+            .GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<System.Security.AccessControl.FileSystemAccessRule>()
+            .Select(r => (SecurityIdentifier)r.IdentityReference).Distinct().ToArray();
+    }
 }

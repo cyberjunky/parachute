@@ -93,8 +93,11 @@ public static class DataFolderSecurity
         return null;
     }
 
-    /// <summary>Takes away explicit permissions inside the folder, so everything inherits the protected ACL.</summary>
-    public static void ResetChildAcls(DirectoryInfo root)
+    /// <summary>
+    /// Takes away explicit permissions inside the folder, so everything inherits the protected ACL. On
+    /// <paramref name="readableFolder"/> (the logs) explicit read-only grants are kept: see <see cref="GrantRead"/>.
+    /// </summary>
+    public static void ResetChildAcls(DirectoryInfo root, string? readableFolder = null)
     {
         foreach (var item in Walk(root))
         {
@@ -102,14 +105,39 @@ public static class DataFolderSecurity
             FileSystemSecurity security = item is DirectoryInfo d
                 ? d.GetAccessControl(AccessControlSections.Access)
                 : ((FileInfo)item).GetAccessControl(AccessControlSections.Access);
-            var explicitRules = security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier));
-            if (!security.AreAccessRulesProtected && explicitRules.Count == 0) continue;
+            bool readable = readableFolder is not null && item is DirectoryInfo
+                && string.Equals(item.FullName.TrimEnd('\\'), readableFolder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+            var remove = security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier))
+                .Cast<FileSystemAccessRule>()
+                .Where(rule => !(readable && IsReadOnlyGrant(rule)))
+                .ToList();
+            if (!security.AreAccessRulesProtected && remove.Count == 0) continue;
 
             security.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
-            foreach (FileSystemAccessRule rule in explicitRules) security.RemoveAccessRuleSpecific(rule);
+            foreach (var rule in remove) security.RemoveAccessRuleSpecific(rule);
             if (item is DirectoryInfo dir) dir.SetAccessControl((DirectorySecurity)security);
             else ((FileInfo)item).SetAccessControl((FileSecurity)security);
         }
+    }
+
+    private const FileSystemRights ReadRights = FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize;
+
+    private static bool IsReadOnlyGrant(FileSystemAccessRule rule) =>
+        rule.AccessControlType == AccessControlType.Allow && (rule.FileSystemRights & ~ReadRights) == 0;
+
+    /// <summary>
+    /// Lets one account read a folder and everything in it (never write). Used for the logs, so the user can open
+    /// them in Explorer and Notepad, which never run elevated: the Administrators group only counts when elevated.
+    /// </summary>
+    public static void GrantRead(string folder, SecurityIdentifier account)
+    {
+        var dir = new DirectoryInfo(folder);
+        var security = dir.GetAccessControl(AccessControlSections.Access);
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier)))
+            if (account.Equals(rule.IdentityReference) && IsReadOnlyGrant(rule) && (rule.FileSystemRights & ReadRights) == ReadRights) return;
+        security.AddAccessRule(new FileSystemAccessRule(account, ReadRights,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        dir.SetAccessControl(security);
     }
 
     private static bool HasProtectedAcl(DirectorySecurity security)

@@ -135,5 +135,5 @@ public sealed partial class SettingsPage : Page
     private void OnDonatePayPal(object sender, RoutedEventArgs e) => Shell.Open("https://www.paypal.me/cyberjunkynl/");
     private void OnSponsorGitHub(object sender, RoutedEventArgs e) => Shell.Open("https://github.com/sponsors/cyberjunky");
 
-    private void OnOpenDataFolder(object sender, RoutedEventArgs e) => Shell.Open(AppPaths.DataDirectory);
+    private void OnOpenLogsFolder(object sender, RoutedEventArgs e) => Shell.OpenLog(AppPaths.LogsDirectory);
 }

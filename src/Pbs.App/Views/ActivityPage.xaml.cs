@@ -107,14 +107,13 @@ public sealed partial class ActivityPage : Page
 
     private void OnOpenLogsFolder(object sender, RoutedEventArgs e)
     {
-        Directory.CreateDirectory(AppPaths.LogsDirectory);
-        Shell.Open(AppPaths.LogsDirectory);
+        Shell.OpenLog(AppPaths.LogsDirectory);
     }
 
     private async void OnRunClicked(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is not RunItem { Record: var r }) return;
-        if (r.LogFile is { } log && File.Exists(log)) Shell.Open(log);
+        if (r.LogFile is { } log && File.Exists(log)) Shell.OpenLog(log);
         else await Ui.MessageAsync("Log not available", "The log for this run was removed by the log clean-up, or it was never written.");
     }
 }
