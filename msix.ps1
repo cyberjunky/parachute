@@ -28,6 +28,12 @@
 .PARAMETER Install
     Install the package on this computer when it is built.
 
+.PARAMETER TrustRoot
+    With -Install: also trust the certificate as a root (Trusted Root Certification Authorities), so the
+    UAC prompt shows Parachute as a verified publisher instead of "Unknown publisher". Only for your own
+    computers: the certificate is not a CA and cannot issue other certificates, but anyone holding its key
+    could sign programs this computer then shows as verified.
+
 .PARAMETER NoBuild
     With -Install: install the package that was built before.
 
@@ -45,6 +51,7 @@ param(
     [switch]$Publish,
     [switch]$Install,
     [switch]$NoBuild,
+    [switch]$TrustRoot,
     [string]$Publisher = 'CN=Parachute self-signed'
 )
 
@@ -235,6 +242,9 @@ function Build-Package {
     $manifest.Save((Join-Path $layout 'AppxManifest.xml'))
 
     if (Test-Path $msix) { Remove-Item $msix -Force }
+    # Sign the exes themselves too: the UAC prompt shows the publisher of the exe, not of the package.
+    Invoke-Tool $signtool @('sign', '/fd', 'SHA256', '/sha1', $cert.Thumbprint, '/s', 'My',
+        (Join-Path $layout 'Parachute.exe'), (Join-Path $layout 'ParachuteService.exe'))
     Invoke-Tool $makeappx @('pack', '/d', $layout, '/p', $msix, '/o')
     Invoke-Tool $signtool @('sign', '/fd', 'SHA256', '/sha1', $cert.Thumbprint, '/s', 'My', $msix)
     Export-Certificate -Cert $cert -FilePath $cerFile -Force | Out-Null
@@ -249,6 +259,10 @@ function Install-Package {
 
     Write-Host 'Trusting the signing certificate (Local Computer > Trusted People)...'
     Import-Certificate -FilePath $cerFile -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+    if ($TrustRoot) {
+        Write-Host 'Trusting the signing certificate as a root (Local Computer > Trusted Root Certification Authorities)...'
+        Import-Certificate -FilePath $cerFile -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+    }
 
     # Before the rename the package was called ProxmoxBackupClient (service ProxmoxBackupClient). Remove it, so its
     # service stops; the new service moves %ProgramData%\ProxmoxBackupClient to %ProgramData%\Parachute when it starts.
@@ -298,9 +312,10 @@ if ($Install) {
     if (Test-Administrator) { Install-Package }
     else {
         Write-Host 'Administrator rights are needed to install; confirm the Windows prompt.'
-        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @(
-            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-File', "`"$PSCommandPath`"",
+        $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-File', "`"$PSCommandPath`"",
             '-Runtime', $Runtime, '-Install', '-NoBuild', '-Publisher', "`"$Publisher`"")
+        if ($TrustRoot) { $arguments += '-TrustRoot' }
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $arguments
     }
 }
 Write-Host 'Done.' -ForegroundColor Cyan
