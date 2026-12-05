@@ -12,6 +12,8 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 
 ### Added
 
+- `Parachute.exe` and `ParachuteService.exe` are signed too, not only the package. With `msix.ps1 -Install -TrustRoot` the certificate is also trusted as a root, and the UAC prompt shows Parachute as a verified publisher instead of "Unknown publisher".
+
 - Automatic builds and tests on GitHub, and signed releases with x64 and ARM64 packages when a version tag is pushed.
 
 ## 1.1.0 - 2026-12-05

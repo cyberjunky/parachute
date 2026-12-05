@@ -59,7 +59,7 @@ Import-Certificate -FilePath .\Parachute.cer -CertStoreLocation Cert:\LocalMachi
 Add-AppxPackage -Path .\Parachute-<version>-win-x64.msix
 ```
 
-Trusting the certificate allows only packages signed with its key; see [SECURITY.md](SECURITY.md). Install it as an administrator: Windows registers a packaged service only then. On the computer you build on, `.\msix.ps1 -Install` does all of this and checks that the service runs.
+Trusting the certificate allows only packages signed with its key; see [SECURITY.md](SECURITY.md). Install it as an administrator: Windows registers a packaged service only then. On the computer you build on, `.\msix.ps1 -Install` does all of this and checks that the service runs. Add `-TrustRoot` to also trust the certificate as a root, so the UAC prompt shows a verified publisher instead of *Unknown publisher*; do that only on your own computers (see [SECURITY.md](SECURITY.md)).
 
 Then start **Parachute** from the Start menu and accept the administrator (UAC) prompt.
 
