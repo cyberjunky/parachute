@@ -14,7 +14,12 @@ namespace Pbs.Core.Config;
 /// </summary>
 public static class AppPaths
 {
-    public static string DataDirectory { get; } = ResolveDataDirectory();
+    private static string? _dataDirectory;
+
+    public static string DataDirectory => _dataDirectory ??= ResolveDataDirectory();
+
+    /// <summary>Development only: the app's demo mode (Debug builds) keeps made-up data in a folder of its own.</summary>
+    public static void UseDataDirectory(string path) => _dataDirectory = Path.GetFullPath(path);
 
     /// <summary>
     /// %ProgramData%\Parachute. Versions before the rename used %ProgramData%\ProxmoxBackupClient: the first

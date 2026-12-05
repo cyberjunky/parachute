@@ -42,6 +42,15 @@ public sealed class ServiceMonitor
     public async Task PollAsync()
     {
         if (_busy) return;
+#if DEBUG
+        if (Program.DemoDirectory is not null)
+        {
+            State = ServiceState.Running;
+            Status = DemoMode.Status();
+            Changed?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+#endif
         _busy = true;
         try
         {

@@ -31,7 +31,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(App.IconPath);
         SetInitialSize();
 
-        if (!Elevation.IsElevated)
+        if (!Elevation.IsElevated && Program.DemoDirectory is null)
             ShowInfo(InfoBarSeverity.Warning, "Running without administrator rights",
                 "Settings cannot be saved and restores may fail. Restart the app as administrator.");
 

@@ -22,6 +22,18 @@ It backs up files and folders to a PBS datastore and restores them again, with:
 - **Browsing and restore.** You can restore single files, folders or whole drives, to their original location or to another folder.
 - **Standard snapshots.** Snapshots can also be browsed in the PBS web interface.
 
+## Screenshots
+
+![Home: the backup service, a backup in progress and the next run of every job](docs/screenshots/home.png)
+
+| Backup jobs | Activity |
+|---|---|
+| ![Backup jobs: what is backed up, where it goes and when](docs/screenshots/jobs.png) | ![Activity: every run with its result, size and duration](docs/screenshots/activity.png) |
+
+| Servers | Settings |
+|---|---|
+| ![Servers: Proxmox Backup Servers with their API token and certificate](docs/screenshots/servers.png) | ![Settings: the backup service, notification area and notifications](docs/screenshots/settings.png) |
+
 ## Prerequisites
 
 | | |
@@ -211,6 +223,14 @@ dotnet test --project tests\Pbs.Core.Tests -p:Platform=x64 --filter "ClassName~S
 ```
 
 **Debug builds.** `Parachute.exe --no-elevate` runs without UAC; settings are then read-only. Add `--side-by-side` to run next to an installed copy without a tray icon.
+
+### Screenshots
+
+The screenshots come from a Debug build in demo mode, which runs on made-up servers, jobs and history in a folder of its own and never contacts a server or the real service:
+
+```powershell
+.\src\Pbs.App\bin\x64\Debug\net11.0-windows10.0.26100.0\win-x64\Parachute.exe --demo $env:TEMP\parachute-demo --no-elevate
+```
 
 ### Releases
 
