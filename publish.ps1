@@ -36,7 +36,8 @@ if (-not $dotnet) { $dotnet = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe' }
 if (-not (Test-Path $dotnet)) { throw 'The .NET SDK was not found. Install it from https://dot.net and try again.' }
 
 function Invoke-Dotnet {
-    param([Parameter(ValueFromRemainingArguments)] [string[]] $Arguments)
+    # A simple function (no [Parameter]): arguments such as -p:Platform=x64 must reach dotnet unparsed.
+    $Arguments = $args
     Write-Host "> dotnet $($Arguments -join ' ')" -ForegroundColor DarkGray
     & $dotnet @Arguments
     if ($LASTEXITCODE -ne 0) { throw "dotnet $($Arguments[0]) failed with exit code $LASTEXITCODE." }

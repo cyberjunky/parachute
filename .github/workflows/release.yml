@@ -12,25 +12,25 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
 
       - name: Check the version
         id: version
-        shell: pwsh
+        shell: powershell
         run: |
           $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
           if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match <Version>$version</Version> in Directory.Build.props." }
           $notes = [regex]::Match((Get-Content CHANGELOG.md -Raw), "(?ms)^## \[$([regex]::Escape($version))\][^\n]*\n(.*?)(?=^## \[|\z)").Groups[1].Value.Trim()
           if (-not $notes) { throw "CHANGELOG.md has no section for $version." }
           Set-Content -Path "$env:RUNNER_TEMP\notes.md" -Value $notes -Encoding utf8
-          "version=$version" >> $env:GITHUB_OUTPUT
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "version=$version`n")
 
       - name: Import the signing certificate
-        shell: pwsh
+        shell: powershell
         env:
           SIGNING_PFX: ${{ secrets.SIGNING_PFX }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
@@ -43,17 +43,17 @@ jobs:
           Remove-Item $file
 
       - name: Build and test
-        shell: pwsh
+        shell: powershell
         run: ./publish.ps1 -Runtime all
 
       - name: Package
-        shell: pwsh
+        shell: powershell
         run: |
           ./msix.ps1 -Runtime win-x64
           ./msix.ps1 -Runtime win-arm64
 
       - name: Publish the release
-        shell: pwsh
+        shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -62,5 +62,5 @@ jobs:
 
       - name: Remove the signing certificate
         if: always()
-        shell: pwsh
+        shell: powershell
         run: Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=Parachute self-signed' | Remove-Item -DeleteKey -ErrorAction SilentlyContinue
