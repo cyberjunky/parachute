@@ -63,4 +63,4 @@ jobs:
       - name: Remove the signing certificate
         if: always()
         shell: powershell
-        run: Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=Parachute self-signed' | Remove-Item -DeleteKey -ErrorAction SilentlyContinue
+        run: Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=Parachute self-signed' | ForEach-Object { Remove-Item -Path "Cert:\CurrentUser\My\$($_.Thumbprint)" -DeleteKey }
