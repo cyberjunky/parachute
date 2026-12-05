@@ -9,13 +9,36 @@ using Pbs.Core.Backup;
 namespace Pbs.Core.Config;
 
 /// <summary>
-/// Everything lives under %ProgramData%\ProxmoxBackupClient, readable only by SYSTEM and Administrators.
+/// Everything lives under %ProgramData%\Parachute, readable only by SYSTEM and Administrators.
 /// The service (LocalSystem) and the elevated app share it.
 /// </summary>
 public static class AppPaths
 {
-    public static string DataDirectory { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ProxmoxBackupClient");
+    public static string DataDirectory { get; } = ResolveDataDirectory();
+
+    /// <summary>
+    /// %ProgramData%\Parachute. Versions before the rename used %ProgramData%\ProxmoxBackupClient: the first
+    /// elevated process (service or app) moves that folder, with its ACL, jobs, secrets and history, provided it
+    /// passes the same trust check as the data folder itself. If it cannot be moved yet (not elevated, or still in
+    /// use), the old folder keeps being used.
+    /// </summary>
+    private static string ResolveDataDirectory()
+    {
+        string common = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        string current = Path.Combine(common, "Parachute");
+        string legacy = Path.Combine(common, "ProxmoxBackupClient");
+        if (DataFolderSecurity.GetAttributes(current) is not null || !Directory.Exists(legacy)) return current;
+        if (DataFolderSecurity.IsPrivileged && !DataFolderSecurity.IsTrusted(legacy, out _)) return current;
+        try
+        {
+            Directory.Move(legacy, current);
+            return current;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Directory.Exists(current) ? current : legacy;   // another process may have just moved it
+        }
+    }
 
     public static string ConfigFile => Path.Combine(DataDirectory, "config.json");
     public static string StateFile => Path.Combine(DataDirectory, "state.json");
@@ -23,28 +46,58 @@ public static class AppPaths
     public static string SecretsDirectory => Path.Combine(DataDirectory, "secrets");
     public static string LogsDirectory => Path.Combine(DataDirectory, "logs");
 
-    public const string ServiceName = "ProxmoxBackupClient";
-    public const string PipeName = "ProxmoxBackupClient.Service";
+    public const string ServiceName = "Parachute";
+    public const string PipeName = "Parachute.Service";
 
-    /// <summary>Creates the data folder with a protected ACL (SYSTEM + Administrators only).</summary>
+    /// <summary>Where an untrusted data folder was moved to by <see cref="EnsureDataDirectory"/>, for the log.</summary>
+    public static string? MovedAside { get; private set; }
+
+    /// <summary>
+    /// Creates the data folder with a protected ACL (SYSTEM + Administrators only). In a privileged process an
+    /// existing folder must pass <see cref="DataFolderSecurity.IsTrusted"/>; otherwise it is renamed aside (kept for
+    /// inspection, never read) and a fresh one is created. Throws when that is not possible.
+    /// </summary>
     public static void EnsureDataDirectory()
     {
-        var security = new DirectorySecurity();
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        const InheritanceFlags inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
-        foreach (var sid in new[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid })
-            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid, null),
-                FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
-
-        var dir = new DirectoryInfo(DataDirectory);
-        if (!dir.Exists) dir.Create(security);
-        else
+        string root = DataDirectory;
+        if (!DataFolderSecurity.IsPrivileged)
         {
-            try { dir.SetAccessControl(security); }
-            catch (UnauthorizedAccessException) { /* not elevated: keep the existing ACL */ }
+            // Without elevation nothing here can be read anyway, and nothing gains privileges from it.
+            Directory.CreateDirectory(root);
+            return;
         }
-        Directory.CreateDirectory(SecretsDirectory);
-        Directory.CreateDirectory(LogsDirectory);
+
+        if (DataFolderSecurity.GetAttributes(root) is { } attrs && !DataFolderSecurity.IsTrusted(root, out string reason))
+        {
+            string aside = $"{root}.untrusted-{DateTime.Now:yyyyMMdd-HHmmss}";
+            try
+            {
+                if ((attrs & FileAttributes.Directory) != 0) Directory.Move(root, aside);   // moves a link itself, not its target
+                else File.Move(root, aside);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new UnauthorizedAccessException(
+                    $"{root} cannot be used because {reason}, and it could not be moved aside: {ex.Message}", ex);
+            }
+            MovedAside = $"{root} was not used because {reason}; it was renamed to {aside}.";
+        }
+
+        var dir = new DirectoryInfo(root);
+        if (DataFolderSecurity.GetAttributes(root) is null) dir.Create(DataFolderSecurity.ProtectedAcl());
+        else dir.SetAccessControl(DataFolderSecurity.ProtectedAcl());
+
+        // Someone could have created the folder between the check and Create (which then succeeds silently).
+        if (!DataFolderSecurity.IsTrusted(root, out string after))
+            throw new UnauthorizedAccessException($"{root} cannot be used because {after}.");
+        DataFolderSecurity.ResetChildAcls(dir);
+
+        foreach (string sub in new[] { SecretsDirectory, LogsDirectory })
+        {
+            Directory.CreateDirectory(sub);
+            if (DataFolderSecurity.GetAttributes(sub) is { } a && (a & FileAttributes.ReparsePoint) != 0)
+                throw new UnauthorizedAccessException($"{sub} is a link; refusing to use it.");
+        }
     }
 
     internal static void WriteAtomic(string path, ReadOnlySpan<byte> data)
@@ -283,7 +336,15 @@ public static class RunHistory
     private static RunRecord? Parse(string line)
     {
         if (string.IsNullOrWhiteSpace(line)) return null;
-        try { return JsonSerializer.Deserialize(line, HistoryJson.Default.RunRecord); }
+        try
+        {
+            var record = JsonSerializer.Deserialize(line, HistoryJson.Default.RunRecord);
+            // Runs from before the rename point at %ProgramData%\ProxmoxBackupClient, which has moved.
+            const string legacy = @"\ProxmoxBackupClient\logs\";
+            if (record?.LogFile is { } log && log.IndexOf(legacy, StringComparison.OrdinalIgnoreCase) is var at and >= 0)
+                record = record with { LogFile = Path.Combine(AppPaths.LogsDirectory, log[(at + legacy.Length)..]) };
+            return record;
+        }
         catch (JsonException) { return null; }
     }
 

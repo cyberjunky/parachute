@@ -42,7 +42,7 @@
           <ToggleSwitch x:Name="NotifyFailureSwitch" Header="Notify me when a backup fails or has warnings" Toggled="OnSettingChanged" />
           <ToggleSwitch x:Name="NotifySuccessSwitch" Header="Notify me when a backup succeeds" Toggled="OnSettingChanged" />
           <TextBlock Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
-                     Text="Notifications appear while the app is running (in the window or the notification area). All results are also written to the Windows Event Log (Application, source ProxmoxBackupClient)." />
+                     Text="Notifications appear while the app is running (in the window or the notification area). All results are also written to the Windows Event Log (Application, source Parachute)." />
         </StackPanel>
       </Border>
 

@@ -124,7 +124,7 @@ public partial class App : Application
             await Task.Delay(500);
         }
         await Helpers.Ui.MessageAsync("The service does not respond",
-            "The backup service was started but does not answer. Check Event Viewer (Windows Logs > Application, source ProxmoxBackupClient).");
+            "The backup service was started but does not answer. Check Event Viewer (Windows Logs > Application, source Parachute).");
         return false;
     }
 
@@ -140,6 +140,7 @@ public partial class App : Application
         if (Elevation.IsElevated)
         {
             try { AppPaths.EnsureDataDirectory(); } catch (Exception) { }
+            _ = Task.Run(() => { try { SignInTask.RefreshCommand(); } catch (Exception) { } });
         }
         ReloadConfig();
         Notifications.Initialize();
@@ -204,7 +205,7 @@ public partial class App : Application
     /// <summary>The first time the window is closed to the notification area, say so (once per user).</summary>
     private static void ShowTrayHintOnce()
     {
-        string marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ProxmoxBackupClient", "tray-hint-shown");
+        string marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Parachute", "tray-hint-shown");
         if (File.Exists(marker)) return;
         Notifications.Show("Parachute is still running",
             "It stays in the notification area to show backup progress. To quit, right-click its icon and choose Exit. You can change this in Settings.");

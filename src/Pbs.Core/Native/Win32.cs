@@ -9,7 +9,7 @@ using Windows.Win32.System.Com;
 
 namespace Pbs.Core.Native;
 
-public static unsafe class Win32
+public static unsafe partial class Win32
 {
     /// <summary>
     /// Enables SeBackupPrivilege / SeRestorePrivilege for this process (they exist, disabled, in
@@ -84,4 +84,70 @@ public static unsafe class Win32
         const int RPC_E_TOO_LATE = unchecked((int)0x80010119);
         if (hr.Failed && hr.Value != RPC_E_TOO_LATE) Marshal.ThrowExceptionForHR(hr.Value);
     }
+
+    /// <summary>The path a handle really refers to, after links (C:\..., or \server\share\... for UNC).</summary>
+    public static string FinalPath(SafeFileHandle handle)
+    {
+        char[] buffer = new char[512];
+        while (true)
+        {
+            uint n;
+            fixed (char* p = buffer) n = GetFinalPathNameByHandleW(handle, p, (uint)buffer.Length, 0 /* VOLUME_NAME_DOS */);
+            if (n == 0) throw new IOException(new Win32Exception(Marshal.GetLastPInvokeError()).Message);
+            if (n < buffer.Length)
+            {
+                string path = new(buffer, 0, (int)n);
+                if (path.StartsWith(@"\?\UNC\")) return @"\\" + path[8..];
+                return path.StartsWith(@"\?\") ? path[4..] : path;
+            }
+            buffer = new char[n];
+        }
+    }
+
+    /// <summary>The process id of the server end of a named pipe, or null when it cannot be read.</summary>
+    public static int? PipeServerProcessId(SafeHandle pipe) =>
+        GetNamedPipeServerProcessId(pipe, out uint pid) ? (int)pid : null;
+
+    /// <summary>The process id of a running service (from the Service Control Manager), or null.</summary>
+    public static int? ServiceProcessId(string serviceName)
+    {
+        const uint SC_MANAGER_CONNECT = 0x1, SERVICE_QUERY_STATUS = 0x4;
+        nint scm = OpenSCManagerW(null, null, SC_MANAGER_CONNECT);
+        if (scm == 0) return null;
+        try
+        {
+            nint service = OpenServiceW(scm, serviceName, SERVICE_QUERY_STATUS);
+            if (service == 0) return null;
+            try
+            {
+                uint* status = stackalloc uint[9];   // SERVICE_STATUS_PROCESS
+                if (!QueryServiceStatusEx(service, 0 /* SC_STATUS_PROCESS_INFO */, (byte*)status, 9 * sizeof(uint), out _)) return null;
+                uint pid = status[7];
+                return pid == 0 ? null : (int)pid;
+            }
+            finally { CloseServiceHandle(service); }
+        }
+        finally { CloseServiceHandle(scm); }
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial uint GetFinalPathNameByHandleW(SafeHandle file, char* path, uint size, uint flags);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetNamedPipeServerProcessId(SafeHandle pipe, out uint processId);
+
+    [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint OpenSCManagerW(string? machine, string? database, uint access);
+
+    [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint OpenServiceW(nint manager, string name, uint access);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool QueryServiceStatusEx(nint service, int level, byte* buffer, uint size, out uint needed);
+
+    [LibraryImport("advapi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseServiceHandle(nint handle);
 }

@@ -24,5 +24,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Scheduler>());
 builder.Services.AddHostedService<PipeServer>();
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(30));
 
-builder.Build().Run();
+var host = builder.Build();
+if (AppPaths.MovedAside is { } moved)
+    host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Pbs.Service").LogWarning("{Message}", moved);
+host.Run();
 return 0;

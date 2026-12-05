@@ -21,8 +21,23 @@ public static partial class Packaging
 
     /// <summary>The path to start the app with: the package's execution alias, or the exe itself.</summary>
     public static string LaunchPath => IsPackaged
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "ProxmoxBackup.exe")
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "Parachute.exe")
         : Environment.ProcessPath!;
+
+    /// <summary>
+    /// The exe in the package's install folder (under WindowsApps, writable only by the system), or null when this
+    /// is not a package install. The sign-in task starts this file: it runs elevated without a prompt, so it must
+    /// not point at the execution alias, which lives in the user's own (writable) profile.
+    /// </summary>
+    public static string? InstalledExePath
+    {
+        get
+        {
+            if (IsPackaged) return Path.Combine(Windows.ApplicationModel.Package.Current.InstalledPath, "Parachute.exe");
+            string exe = Environment.ProcessPath!;   // started by the sign-in task: same file, without package identity
+            return exe.Contains(@"\WindowsApps\Parachute_", StringComparison.OrdinalIgnoreCase) ? exe : null;
+        }
+    }
 
     private static bool GetPackageFullName()
     {
@@ -99,9 +114,30 @@ public static class ServiceControl
 /// </summary>
 public static class SignInTask
 {
-    private const string TaskName = @"Proxmox Backup Client\Notification area";
+    private const string TaskName = @"Parachute\Notification area";
 
     public static bool IsEnabled() => RunSchtasks($"/Query /TN \"{TaskName}\"").ExitCode == 0;
+
+    /// <summary>What the task starts: the exe in the admin-only install folder (never the per-user alias).</summary>
+    private static string Command => Packaging.InstalledExePath ?? Environment.ProcessPath!;
+
+    /// <summary>
+    /// A package update installs into a new folder, and tasks made by earlier versions start the per-user alias:
+    /// point an existing task at the current install folder. Needs elevation; does nothing otherwise.
+    /// </summary>
+    public static void RefreshCommand()
+    {
+        if (!Elevation.IsElevated || Packaging.InstalledExePath is not { } exe) return;
+        var (code, xml) = RunSchtasks($"/Query /TN \"{TaskName}\" /XML");
+        if (code != 0) return;
+        try
+        {
+            var command = System.Xml.Linq.XDocument.Parse(xml).Descendants().FirstOrDefault(e => e.Name.LocalName == "Command");
+            if (command is not null && string.Equals(command.Value.Trim('"'), exe, StringComparison.OrdinalIgnoreCase)) return;
+        }
+        catch (System.Xml.XmlException) { }
+        Enable();
+    }
 
     public static (bool Ok, string Output) Enable()
     {
@@ -119,7 +155,7 @@ public static class SignInTask
                 <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
                 <Priority>7</Priority>
               </Settings>
-              <Actions Context="Author"><Exec><Command>"{SecurityElement.Escape(Packaging.LaunchPath)}"</Command><Arguments>--tray</Arguments></Exec></Actions>
+              <Actions Context="Author"><Exec><Command>"{SecurityElement.Escape(Command)}"</Command><Arguments>--tray</Arguments></Exec></Actions>
             </Task>
             """;
         string file = Path.Combine(Path.GetTempPath(), $"pbs-task-{Guid.NewGuid():N}.xml");

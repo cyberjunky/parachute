@@ -72,6 +72,8 @@ public sealed class PxarReader(IRandomReader source, IRandomReader? payload = nu
             throw new InvalidDataException($"Missing goodbye table at the end of '{dir.Path}'.");
         long tableSize = (long)BinaryPrimitives.ReadUInt64LittleEndian(tail[16..]);
         long goodbyeStart = dir.End - tableSize;
+        if (tableSize < PxarFormat.HeaderSize + PxarFormat.GoodbyeItemSize || goodbyeStart < dir.Start)
+            throw new InvalidDataException($"Corrupt goodbye table in '{dir.Path}'.");
 
         var table = await ReadAsync(goodbyeStart, (int)tableSize, ct);
         if (BinaryPrimitives.ReadUInt64LittleEndian(table) != PxarFormat.Goodbye)
@@ -85,6 +87,9 @@ public sealed class PxarReader(IRandomReader source, IRandomReader? payload = nu
             long offset = (long)BinaryPrimitives.ReadUInt64LittleEndian(item[8..]);
             long size = (long)BinaryPrimitives.ReadUInt64LittleEndian(item[16..]);
             long start = goodbyeStart - offset;
+            // Every child must lie inside this directory, before its goodbye table.
+            if (offset <= 0 || size <= 0 || start < dir.Start || size > goodbyeStart - start)
+                throw new InvalidDataException($"Corrupt goodbye table in '{dir.Path}'.");
             result.Add(await ReadEntryAsync(start, start + size, dir.Path, ct));
         }
         result.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
@@ -130,18 +135,23 @@ public sealed class PxarReader(IRandomReader source, IRandomReader? payload = nu
         }
     }
 
+    /// <summary>Longest file name accepted (Linux allows 255 bytes; anything far beyond is corruption).</summary>
+    internal const int MaxNameBytes = 4096;
+
     private async Task<PxarEntry> ReadEntryAsync(long start, long end, string parentPath, CancellationToken ct)
     {
-        var (type, size) = await ReadHeaderAsync(start, ct);
+        var (type, size) = await ReadHeaderAsync(start, end, ct);
         if (type != PxarFormat.Filename) throw new InvalidDataException($"Expected a file name at offset {start}.");
+        if (size - 16 > MaxNameBytes) throw new InvalidDataException($"Implausible file name length at offset {start}.");
         var nameBytes = await ReadAsync(start + 16, (int)size - 16, ct);
         string name = Encoding.UTF8.GetString(nameBytes.AsSpan(0, Math.Max(0, nameBytes.Length - 1)));
         string path = parentPath.TrimEnd('/') + "/" + name;
         long pos = start + (long)size;
 
-        (type, size) = await ReadHeaderAsync(pos, ct);
+        (type, size) = await ReadHeaderAsync(pos, end, ct);
         if (type == PxarFormat.Hardlink)
         {
+            if (size - 16 < 8) throw new InvalidDataException($"Truncated hard link record for '{path}'.");
             var data = await ReadAsync(pos + 16, (int)size - 16, ct);
             string target = Encoding.UTF8.GetString(data.AsSpan(8).TrimEnd((byte)0));
             return new PxarEntry(name, path, PxarKind.Hardlink, default, start, end, 0, 0, target);
@@ -157,7 +167,7 @@ public sealed class PxarReader(IRandomReader source, IRandomReader? payload = nu
         // Skip optional metadata (xattrs, ACLs, capabilities, quota) up to the content record.
         while (pos < end)
         {
-            (type, size) = await ReadHeaderAsync(pos, ct);
+            (type, size) = await ReadHeaderAsync(pos, end, ct);
             switch (type)
             {
                 case PxarFormat.Payload:
@@ -166,9 +176,14 @@ public sealed class PxarReader(IRandomReader source, IRandomReader? payload = nu
                 {
                     if ((int)size - 16 < PxarFormat.PayloadRefSize) throw new InvalidDataException($"Truncated payload reference for '{path}'.");
                     var data = await ReadAsync(pos + 16, PxarFormat.PayloadRefSize, ct);
-                    long offset = (long)BinaryPrimitives.ReadUInt64LittleEndian(data);
-                    long length = (long)BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(8));
-                    return new PxarEntry(name, path, PxarKind.File, stat, start, end, offset + PxarFormat.HeaderSize, length, null, InPayloadArchive: true);
+                    ulong offset = BinaryPrimitives.ReadUInt64LittleEndian(data);
+                    ulong length = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(8));
+                    // The referenced record (header + data) must lie inside the payload archive.
+                    ulong payloadLength = (ulong)(_payload?.Length ?? 0);
+                    if (_payload is not null && (offset > payloadLength || length > payloadLength - offset
+                        || PxarFormat.HeaderSize > payloadLength - offset - length))
+                        throw new InvalidDataException($"The payload reference of '{path}' points outside the archive.");
+                    return new PxarEntry(name, path, PxarKind.File, stat, start, end, (long)offset + PxarFormat.HeaderSize, (long)length, null, InPayloadArchive: true);
                 }
                 case PxarFormat.Symlink:
                 {
@@ -200,12 +215,17 @@ public sealed class PxarReader(IRandomReader source, IRandomReader? payload = nu
         return PxarStat.Read(data, v1);
     }
 
-    private async Task<(ulong Type, ulong Size)> ReadHeaderAsync(long pos, CancellationToken ct)
+    private Task<(ulong Type, ulong Size)> ReadHeaderAsync(long pos, CancellationToken ct) => ReadHeaderAsync(pos, _src.Length, ct);
+
+    /// <summary>Reads a record header; the whole record must end at or before <paramref name="limit"/>.</summary>
+    private async Task<(ulong Type, ulong Size)> ReadHeaderAsync(long pos, long limit, CancellationToken ct)
     {
+        limit = Math.Min(limit, _src.Length);
+        if (pos < 0 || limit - pos < 16) throw new InvalidDataException($"Corrupt pxar header at offset {pos}.");
         var h = await ReadAsync(pos, 16, ct);
         ulong type = BinaryPrimitives.ReadUInt64LittleEndian(h);
         ulong size = BinaryPrimitives.ReadUInt64LittleEndian(h.AsSpan(8));
-        if (size < 16 || size > (ulong)_src.Length) throw new InvalidDataException($"Corrupt pxar header at offset {pos}.");
+        if (size < 16 || size > (ulong)(limit - pos)) throw new InvalidDataException($"Corrupt pxar header at offset {pos}.");
         return (type, size);
     }
 

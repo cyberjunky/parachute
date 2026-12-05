@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Pbs.Service</RootNamespace>
-    <AssemblyName>ProxmoxBackupService</AssemblyName>
+    <AssemblyName>ParachuteService</AssemblyName>
     <AssemblyTitle>Parachute backup service</AssemblyTitle>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ServerGarbageCollection>false</ServerGarbageCollection>

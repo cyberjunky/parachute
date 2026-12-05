@@ -52,18 +52,18 @@ Do these steps once in the PBS web interface.
 
 Parachute is installed as an MSIX package. The package holds the app **and** the backup service: Windows installs, starts and removes the service together with the app, and Parachute shows up in *Start* and *Settings → Apps* like any other app.
 
-The package is signed with a self-signed certificate, so each computer must trust that certificate once. From an **administrator** PowerShell, in the folder with `ProxmoxBackupClient.cer` and the `.msix` (from the [releases](https://github.com/cyberjunky/parachute/releases), or [build it yourself](#building-from-source)):
+The package is signed with a self-signed certificate, so each computer must trust that certificate once. From an **administrator** PowerShell, in the folder with `Parachute.cer` and the `.msix` (from the [releases](https://github.com/cyberjunky/parachute/releases), or [build it yourself](#building-from-source)):
 
 ```powershell
-Import-Certificate -FilePath .\ProxmoxBackupClient.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
-Add-AppxPackage -Path .\ProxmoxBackupClient-<version>-win-x64.msix
+Import-Certificate -FilePath .\Parachute.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+Add-AppxPackage -Path .\Parachute-<version>-win-x64.msix
 ```
 
-Install it as an administrator: Windows registers a packaged service only then. On the computer you build on, `.\msix.ps1 -Install` does all of this and checks that the service runs.
+Trusting the certificate allows only packages signed with its key; see [SECURITY.md](SECURITY.md). Install it as an administrator: Windows registers a packaged service only then. On the computer you build on, `.\msix.ps1 -Install` does all of this and checks that the service runs.
 
 Then start **Parachute** from the Start menu and accept the administrator (UAC) prompt.
 
-**Updating:** install a newer package the same way. Windows stops the service and the app, replaces the files and starts the service again; a backup that is running is cancelled. Jobs, servers and history are kept in `%ProgramData%\ProxmoxBackupClient`.
+**Updating:** install a newer package the same way. Windows stops the service and the app, replaces the files and starts the service again; a backup that is running is cancelled. Jobs, servers and history are kept in `%ProgramData%\Parachute`.
 
 ## Configuration
 
@@ -135,23 +135,23 @@ Backups run in the service, so they continue when you close the app or sign out.
 
 | What | Where |
 |---|---|
-| Jobs, servers, settings | `C:\ProgramData\ProxmoxBackupClient\config.json` |
-| Token secrets (encrypted) | `C:\ProgramData\ProxmoxBackupClient\secrets\` |
-| Run history and job state | `C:\ProgramData\ProxmoxBackupClient\history.jsonl`, `state.json` |
-| Run logs | `C:\ProgramData\ProxmoxBackupClient\logs\<yyyy-MM>\` (kept 90 days by default) |
-| Service events | Event Viewer → *Windows Logs → Application*, source `ProxmoxBackupClient` |
-| Window position (per user) | `%LocalAppData%\ProxmoxBackupClient\window.json` |
-| App error log (per user) | `%LocalAppData%\ProxmoxBackupClient\app-errors.log` |
+| Jobs, servers, settings | `C:\ProgramData\Parachute\config.json` |
+| Token secrets (encrypted) | `C:\ProgramData\Parachute\secrets\` |
+| Run history and job state | `C:\ProgramData\Parachute\history.jsonl`, `state.json` |
+| Run logs | `C:\ProgramData\Parachute\logs\<yyyy-MM>\` (kept 90 days by default) |
+| Service events | Event Viewer → *Windows Logs → Application*, source `Parachute` |
+| Window position (per user) | `%LocalAppData%\Parachute\window.json` |
+| App error log (per user) | `%LocalAppData%\Parachute\app-errors.log` |
 
-`C:\ProgramData\ProxmoxBackupClient` is readable only by administrators and SYSTEM.
+`C:\ProgramData\Parachute` is readable only by administrators and SYSTEM.
 
-With the MSIX package, Windows keeps the two per-user files in the package's own folder: `%LocalAppData%\Packages\ProxmoxBackupClient_<id>\LocalCache\Local\ProxmoxBackupClient\`.
+With the MSIX package, Windows keeps the two per-user files in the package's own folder: `%LocalAppData%\Packages\Parachute_<id>\LocalCache\Local\Parachute\`.
 
 ## Uninstall
 
 1. If it's on, turn off *Show in the notification area when I sign in* (*Settings*).
 2. Remove **Parachute** in *Settings → Apps*. Windows removes the backup service with it.
-3. Optionally, delete `C:\ProgramData\ProxmoxBackupClient`, which holds your jobs, server settings, secrets and logs.
+3. Optionally, delete `C:\ProgramData\Parachute`, which holds your jobs, server settings, secrets and logs.
 
 Snapshots on the server are not touched. Remove them in the PBS web interface if you no longer need them.
 
@@ -164,10 +164,10 @@ Snapshots on the server are not touched. Remove them in the PBS web interface if
 | *The backup group on the server belongs to …* (PBS: *backup owner check failed*) | The group `host/<group name>` was created by another user or token, for example by an earlier backup with the user's own login. A token may only add snapshots to groups it owns. In the PBS web interface open the datastore, then *Content*, select the group, and use *Change Owner* to set it to the job's token. Or give the job a different backup group name. The job editor warns about this when you choose the destination. |
 | *Authentication failed: check the API token ID and secret* | The secret does not match. If you regenerated or recreated the token on the server, edit the server in the app and enter the new secret. |
 | *The server certificate has changed* | The server got a new certificate. Check the new fingerprint on the PBS dashboard, then edit the server, test, and trust it again. |
-| *Backup service not installed / stopped* | Settings → Backup service → Install or Start. If it does not start, check Event Viewer (source `ProxmoxBackupClient`). |
+| *Backup service not installed / stopped* | Settings → Backup service → Install or Start. If it does not start, check Event Viewer (source `Parachute`). |
 | A job completes *with warnings* | Open the run in Activity. Usually some files could not be read; the log lists each one. If it says *Verification failed*, the server found damaged or missing chunks: check the datastore's disks, then run a new backup (it uploads the missing data again). |
 | *Running without administrator rights* | The app was started without elevation. Close it and start it again, accepting the UAC prompt. |
-| The app shows an unexpected error | The details are in `%LocalAppData%\ProxmoxBackupClient\app-errors.log`. |
+| The app shows an unexpected error | The details are in `%LocalAppData%\Parachute\app-errors.log`. |
 
 ## Limitations
 
@@ -185,19 +185,19 @@ Requirements: the [.NET 11 SDK](https://dot.net) on Windows. Visual Studio is op
 
 ```powershell
 # Build and run the tests
-dotnet build ProxmoxBackupClient.slnx -p:Platform=x64
+dotnet build Parachute.slnx -p:Platform=x64
 dotnet test --project tests\Pbs.Core.Tests -p:Platform=x64
 
 # App + service in one folder (artifacts\publish\win-x64); runs the unit tests first, -SkipTests skips them
 .\publish.ps1
 .\publish.ps1 -Runtime all            # x64 and ARM64
 
-# Signed MSIX package from the published folder: artifacts\ProxmoxBackupClient-<version>-win-x64.msix
+# Signed MSIX package from the published folder: artifacts\Parachute-<version>-win-x64.msix
 .\msix.ps1                     # add -Publish to run publish.ps1 first, -Runtime win-arm64 for ARM64
 .\msix.ps1 -Install            # also install it on this computer
 ```
 
-`msix.ps1` needs no Windows SDK: `makeappx` and `signtool` come from the `Microsoft.Windows.SDK.BuildTools` NuGet package that the build already downloads. The first run creates a self-signed code-signing certificate (*CN=Proxmox Backup Client self-signed*, valid for 5 years) in *Current User → Personal* and reuses it afterwards, so new packages can update installed ones. Its public part is saved as `artifacts\ProxmoxBackupClient.cer`. Increase `<Version>` in `Directory.Build.props` for each release you hand out; `msix.ps1 -Install` also reinstalls the same version.
+`msix.ps1` needs no Windows SDK: `makeappx` and `signtool` come from the `Microsoft.Windows.SDK.BuildTools` NuGet package that the build already downloads. The first run creates a self-signed code-signing certificate (*CN=Parachute self-signed*, valid for 5 years) in *Current User → Personal* and reuses it afterwards, so new packages can update installed ones. Its public part is saved as `artifacts\Parachute.cer`. Increase `<Version>` in `Directory.Build.props` for each release you hand out; `msix.ps1 -Install` also reinstalls the same version.
 
 **Tests against a real server.** These tests back up a test folder twice, browse it, restore it, compare every file, and delete their snapshots again. They run only when these environment variables are set:
 
@@ -210,7 +210,7 @@ $env:PBS_TEST_FINGERPRINT = "<sha256 fingerprint, for a self-signed certificate>
 dotnet test --project tests\Pbs.Core.Tests -p:Platform=x64 --filter "ClassName~ServerIntegration"
 ```
 
-**Debug builds.** `ProxmoxBackup.exe --no-elevate` runs without UAC; settings are then read-only. Add `--side-by-side` to run next to an installed copy without a tray icon.
+**Debug builds.** `Parachute.exe --no-elevate` runs without UAC; settings are then read-only. Add `--side-by-side` to run next to an installed copy without a tray icon.
 
 ### Project layout
 

@@ -9,6 +9,8 @@ namespace Pbs.Service;
 /// <summary>Named-pipe endpoint for the app. Only SYSTEM and Administrators may connect.</summary>
 public sealed class PipeServer(JobRunner runner, Scheduler scheduler, ILogger<PipeServer> logger) : BackgroundService
 {
+    private int _instances;   // open instances of our pipe (listening or connected)
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var security = new PipeSecurity();
@@ -17,17 +19,33 @@ public sealed class PipeServer(JobRunner runner, Scheduler scheduler, ILogger<Pi
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            NamedPipeServerStream pipe;
+            NamedPipeServerStream? pipe = null;
             try
             {
+                // While none of our instances exist, anyone could have created the name first (and would then
+                // receive the app's requests): insist on creating the first instance, which fails in that case.
+                var options = PipeOptions.Asynchronous;
+                if (Volatile.Read(ref _instances) == 0) options |= PipeOptions.FirstPipeInstance;
                 pipe = NamedPipeServerStreamAcl.Create(AppPaths.PipeName, PipeDirection.InOut,
                     NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous, 64 * 1024, 64 * 1024, security);
+                    options, 64 * 1024, 64 * 1024, security);
+                Interlocked.Increment(ref _instances);
                 await pipe.WaitForConnectionAsync(stoppingToken);
             }
-            catch (OperationCanceledException) { break; }
+            catch (OperationCanceledException)
+            {
+                if (pipe is not null) { await pipe.DisposeAsync(); Interlocked.Decrement(ref _instances); }
+                break;
+            }
+            catch (UnauthorizedAccessException ex) when (pipe is null)
+            {
+                logger.LogError(ex, "Another process owns the pipe name {Pipe}; the app cannot reach the service until it is gone", AppPaths.PipeName);
+                await Task.Delay(5000, stoppingToken);
+                continue;
+            }
             catch (Exception ex)
             {
+                if (pipe is not null) { await pipe.DisposeAsync(); Interlocked.Decrement(ref _instances); }
                 logger.LogError(ex, "Pipe server error");
                 await Task.Delay(1000, stoppingToken);
                 continue;
@@ -38,7 +56,7 @@ public sealed class PipeServer(JobRunner runner, Scheduler scheduler, ILogger<Pi
 
     private async Task HandleAsync(NamedPipeServerStream pipe, CancellationToken stoppingToken)
     {
-        await using (pipe)
+        try
         {
             try
             {
@@ -53,6 +71,11 @@ public sealed class PipeServer(JobRunner runner, Scheduler scheduler, ILogger<Pi
             {
                 logger.LogWarning(ex, "Failed to handle an IPC request");
             }
+        }
+        finally
+        {
+            await pipe.DisposeAsync();
+            Interlocked.Decrement(ref _instances);
         }
     }
 

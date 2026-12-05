@@ -1,6 +1,7 @@
 using Pbs.Core.Backup;
 using Pbs.Core.Formats;
 using Pbs.Core.Logging;
+using Pbs.Core.Native;
 using Pbs.Core.Protocol;
 using Pbs.Core.Pxar;
 
@@ -129,6 +130,18 @@ public static class RestoreEngine
                     : Path.Combine(targetFolder, SafeName(item.Entry.Name.Length > 0 ? item.Entry.Name : "restore"));
                 await PlanAsync(reader, item.Entry, dest, plan, ct);
             }
+            // Links are checked below this folder: a target folder is the user's choice, the rest is not.
+            string RootOf(string dest) => targetFolder ?? Path.GetPathRoot(dest)!;
+            var finalRoots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string FinalRoot(string root)
+            {
+                if (!finalRoots.TryGetValue(root, out var final))
+                {
+                    using var handle = Win32.OpenForBackup(root);
+                    finalRoots[root] = final = Win32.FinalPath(handle);
+                }
+                return final;
+            }
             filesTotal = plan.Count(p => p.Entry.Kind == PxarKind.File);
             bytesTotal = plan.Where(p => p.Entry.Kind == PxarKind.File).Sum(p => p.Entry.Size);
             log.Info($"Restoring {filesTotal:N0} files, {Format.Bytes(bytesTotal)}");
@@ -140,6 +153,8 @@ public static class RestoreEngine
                 ct.ThrowIfCancellationRequested();
                 try
                 {
+                    if (entry.Kind is PxarKind.Directory or PxarKind.File && FindLinkOnPath(RootOf(dest), dest) is { } link)
+                        throw new IOException($"not restored, because {link} is a link (junction or symbolic link)");
                     switch (entry.Kind)
                     {
                         case PxarKind.Directory:
@@ -148,7 +163,8 @@ public static class RestoreEngine
                             break;
                         case PxarKind.File:
                             current = dest;
-                            if (await RestoreFileAsync(reader, entry, dest, overwrite, n => Interlocked.Add(ref bytesDone, n), ct))
+                            string root = RootOf(dest);
+                            if (await RestoreFileAsync(reader, entry, dest, root, FinalRoot(root), overwrite, n => Interlocked.Add(ref bytesDone, n), ct))
                                 filesDone++;
                             else
                                 Interlocked.Add(ref bytesDone, entry.Size);
@@ -165,7 +181,8 @@ public static class RestoreEngine
                 }
             }
             for (int i = folders.Count - 1; i >= 0; i--)
-                ApplyMetadata(folders[i].Destination, folders[i].Entry.Stat, directory: true);
+                if (FindLinkOnPath(RootOf(folders[i].Destination), folders[i].Destination) is null)
+                    ApplyMetadata(folders[i].Destination, folders[i].Entry.Stat, directory: true);
 
             var outcome = errors > 0 ? RunOutcome.Warning : RunOutcome.Success;
             log.Info($"Restore finished: {filesDone:N0} files, {errors:N0} errors");
@@ -194,31 +211,77 @@ public static class RestoreEngine
     }
 
     private static async Task<bool> RestoreFileAsync(PxarReader reader, PxarEntry entry, string dest,
-        OverwriteMode overwrite, Action<int> progress, CancellationToken ct)
+        string root, string finalRoot, OverwriteMode overwrite, Action<int> progress, CancellationToken ct)
     {
         if (File.Exists(dest))
         {
             if (overwrite == OverwriteMode.SkipExisting) return false;
             File.SetAttributes(dest, FileAttributes.Normal);
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+        string folder = Path.GetDirectoryName(dest)!;
+        Directory.CreateDirectory(folder);
 
-        string temp = dest + ".pbs-restore";
-        await using (var fs = new FileStream(temp, new FileStreamOptions
+        // A fresh random name that must not exist yet, so a planted file or link cannot be opened instead.
+        string temp = Path.Combine(folder, $"~pbs-restore-{Guid.NewGuid():N}.tmp");
+        bool moved = false;
+        try
         {
-            Mode = FileMode.Create,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            PreallocationSize = entry.Size,
-            Options = FileOptions.SequentialScan,
-            BufferSize = 0,
-        }))
-        {
-            await reader.CopyPayloadAsync(entry, fs, progress, ct);
+            await using (var fs = new FileStream(temp, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                PreallocationSize = Math.Max(0, entry.Size),
+                Options = FileOptions.SequentialScan,
+                BufferSize = 0,
+            }))
+            {
+                // The folder may have been swapped for a junction after the check: write only where we meant to.
+                string actual = Win32.FinalPath(fs.SafeFileHandle);
+                string expected = Path.Join(finalRoot, Path.GetRelativePath(root, temp));
+                if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                {
+                    fs.Close();
+                    File.Delete(actual);
+                    throw new IOException($"not restored, because {folder} now leads to {Path.GetDirectoryName(actual)}");
+                }
+                await reader.CopyPayloadAsync(entry, fs, progress, ct);
+            }
+            if (FindLinkOnPath(root, dest) is { } link)
+                throw new IOException($"not restored, because {link} is a link (junction or symbolic link)");
+            File.Move(temp, dest, overwrite: true);
+            moved = true;
         }
-        File.Move(temp, dest, overwrite: true);
+        finally
+        {
+            if (!moved) try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
         ApplyMetadata(dest, entry.Stat, directory: false);
         return true;
+    }
+
+    /// <summary>
+    /// The first existing component of <paramref name="path"/> below <paramref name="root"/> (the path itself
+    /// included) that is a junction, symbolic link or mount point; null when there is none. Restoring through one
+    /// would let whoever made it redirect a privileged restore anywhere. Cloud placeholders (OneDrive) are not links.
+    /// </summary>
+    public static string? FindLinkOnPath(string root, string path)
+    {
+        string full = Path.GetFullPath(path);
+        string current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        if (!full.StartsWith(current + @"\", StringComparison.OrdinalIgnoreCase) && !full.Equals(current, StringComparison.OrdinalIgnoreCase))
+            return full;   // outside the root: never expected, refuse
+        foreach (string part in full[current.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, part);
+            FileAttributes attrs;
+            try { attrs = File.GetAttributes(current); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return null; }
+            if ((attrs & FileAttributes.ReparsePoint) == 0) continue;
+            FileSystemInfo info = (attrs & FileAttributes.Directory) != 0 ? new DirectoryInfo(current) : new FileInfo(current);
+            if (info.LinkTarget is not null) return current;
+        }
+        return null;
     }
 
     private static void ApplyMetadata(string path, PxarStat stat, bool directory)

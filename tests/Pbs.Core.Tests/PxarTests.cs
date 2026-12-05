@@ -212,4 +212,50 @@ public sealed class PxarTests
         Assert.ThrowsExactly<InvalidOperationException>(enc.EndFile);
         Assert.ThrowsExactly<ArgumentException>(() => new PxarEncoder(_ => { }, Dir).BeginFile("a/b", File(), 0));
     }
+
+    /// <summary>Finds a record header of <paramref name="type"/> with the given size, so a test can corrupt it.</summary>
+    private static int FindHeader(byte[] archive, ulong type, ulong size)
+    {
+        var pattern = new byte[16];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(pattern, type);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(pattern.AsSpan(8), size);
+        int at = archive.AsSpan().IndexOf(pattern);
+        Assert.IsGreaterThanOrEqualTo(0, at, "record not found");
+        return at;
+    }
+
+    [TestMethod]
+    public async Task CorruptSizes_AreRejectedNotTrusted()
+    {
+        byte[] good = BuildArchive(new() { ["a.txt"] = Encoding.UTF8.GetBytes("hello") });
+
+        // A payload claiming the whole archive (it used to be accepted, and its size preallocated on restore).
+        byte[] bad = (byte[])good.Clone();
+        int payload = FindHeader(bad, PxarFormat.Payload, 16 + 5);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(bad.AsSpan(payload + 8), (ulong)bad.Length);
+        await AssertCorruptAsync(bad);
+
+        // A file name record longer than any real name.
+        bad = (byte[])good.Clone();
+        int name = FindHeader(bad, PxarFormat.Filename, 16 + 6);   // "a.txt" + NUL
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(bad.AsSpan(name + 8), 16 + PxarReader.MaxNameBytes + 1);
+        await AssertCorruptAsync(bad);
+
+        // The good archive still reads.
+        var reader = new PxarReader(new MemoryReader(good));
+        var users = await reader.LookupAsync("/C/Users");
+        Assert.AreEqual(5, (await reader.ListAsync(users!)).Single(e => e.Name == "a.txt").Size);
+
+        static async Task AssertCorruptAsync(byte[] archive)
+        {
+            var reader = new PxarReader(new MemoryReader(archive));
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(async () =>
+            {
+                var pending = new Stack<PxarEntry>([await reader.GetRootAsync()]);
+                while (pending.TryPop(out var dir))
+                    foreach (var e in await reader.ListAsync(dir))
+                        if (e.IsDirectory) pending.Push(e);
+            });
+        }
+    }
 }

@@ -27,9 +27,9 @@ public static class Program
 #if DEBUG
         // Development only: run next to an installed instance without being redirected to it.
         SideBySide = args.Contains("--side-by-side", StringComparer.OrdinalIgnoreCase);
-        string key = SideBySide ? $"ProxmoxBackupClient.App.{Environment.ProcessId}" : "ProxmoxBackupClient.App";
+        string key = SideBySide ? $"Parachute.App.{Environment.ProcessId}" : "Parachute.App";
 #else
-        const string key = "ProxmoxBackupClient.App";
+        const string key = "Parachute.App";
 #endif
         var instance = AppInstance.FindOrRegisterForKey(key);
         if (!instance.IsCurrent)

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds the app (ProxmoxBackup.exe) and the service (ProxmoxBackupService.exe) into one folder,
+    Builds the app (Parachute.exe) and the service (ParachuteService.exe) into one folder,
     artifacts\publish\<rid>, which msix.ps1 turns into the installable package.
 
 .DESCRIPTION
@@ -76,7 +76,7 @@ foreach ($rid in $runtimes) {
     Invoke-Dotnet publish (Join-Path $root 'src\Pbs.Service\Pbs.Service.csproj') @common
     Invoke-Dotnet publish (Join-Path $root 'src\Pbs.App\Pbs.App.csproj') @common
 
-    foreach ($exe in 'ProxmoxBackup.exe', 'ProxmoxBackupService.exe', 'Assets\AppIcon.ico') {
+    foreach ($exe in 'Parachute.exe', 'ParachuteService.exe', 'Assets\AppIcon.ico') {
         if (-not (Test-Path (Join-Path $out $exe))) { throw "$exe is missing from $out." }
     }
     if (Test-Path $final) {
@@ -93,14 +93,14 @@ foreach ($rid in $runtimes) {
         else {
             # The folder itself is held open (often an Explorer window showing it). That is fine as long
             # as none of the program files are in use: then update the contents in place.
-            $inUse = foreach ($f in 'ProxmoxBackup.exe', 'ProxmoxBackupService.exe', 'Pbs.Core.dll', 'coreclr.dll') {
+            $inUse = foreach ($f in 'Parachute.exe', 'ParachuteService.exe', 'Pbs.Core.dll', 'coreclr.dll') {
                 $path = Join-Path $final $f
                 if (Test-Path $path) {
                     try { [IO.File]::Open($path, 'Open', 'ReadWrite', 'None').Dispose() } catch { $f }
                 }
             }
             if ($inUse) {
-                throw "Cannot replace $final because the app or service is running from it ($($inUse -join ', ') in use). Exit Proxmox Backup Client (tray icon > Exit), and uninstall or stop the service if it was installed from there. Then run the script again. The new build is ready in $out."
+                throw "Cannot replace $final because the app or service is running from it ($($inUse -join ', ') in use). Exit Parachute (tray icon > Exit), and uninstall or stop the service if it was installed from there. Then run the script again. The new build is ready in $out."
             }
             & robocopy $out $final /MIR /NJH /NJS /NFL /NDL /NP /R:2 /W:1 | Out-Null
             if ($LASTEXITCODE -ge 8) { throw "Updating $final failed (robocopy exit code $LASTEXITCODE). The new build is in $out." }

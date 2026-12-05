@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <RootNamespace>Pbs.App</RootNamespace>
-    <AssemblyName>ProxmoxBackup</AssemblyName>
+    <AssemblyName>Parachute</AssemblyName>
     <!-- Shown in Task Manager and the file's properties. -->
     <AssemblyTitle>Parachute</AssemblyTitle>
     <UseWinUI>true</UseWinUI>

@@ -86,6 +86,10 @@ public static class ServiceClient
         {
             return new IpcResponse(false, $"The backup service could not be reached: {ex.Message}");
         }
+        // Anyone can create a pipe with this name while the service is not running: talk only to the service itself.
+        int? server = Native.Win32.PipeServerProcessId(pipe.SafePipeHandle);
+        if (server is null || server != Native.Win32.ServiceProcessId(AppPaths.ServiceName))
+            return new IpcResponse(false, $"The pipe {AppPaths.PipeName} does not belong to the Parachute backup service (process {server?.ToString() ?? "unknown"}).");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try

@@ -1,10 +1,10 @@
 namespace Pbs.App.Services;
 
-/// <summary>Appends unexpected errors to %LocalAppData%\ProxmoxBackupClient\app-errors.log.</summary>
+/// <summary>Appends unexpected errors to %LocalAppData%\Parachute\app-errors.log.</summary>
 public static class CrashLog
 {
     public static string FilePath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ProxmoxBackupClient", "app-errors.log");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Parachute", "app-errors.log");
 
     public static void Write(string kind, Exception? ex)
     {

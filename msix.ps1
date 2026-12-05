@@ -1,23 +1,22 @@
 ﻿<#
 .SYNOPSIS
-    Builds a signed MSIX package of Proxmox Backup Client, with the backup service inside it.
+    Builds a signed MSIX package of Parachute, with the backup service inside it.
 
 .DESCRIPTION
     Packages the published folder (artifacts\publish\<runtime>, made by publish.ps1) as
-    artifacts\ProxmoxBackupClient-<version>-<runtime>.msix and signs it with a self-signed certificate.
+    artifacts\Parachute-<version>-<runtime>.msix and signs it with a self-signed certificate.
 
     The certificate is created once in your certificate store (Current User > Personal) and reused,
     so later packages can update an installed one. Its public part is saved as
-    artifacts\ProxmoxBackupClient.cer: a computer must trust it before it installs the package.
+    artifacts\Parachute.cer: a computer must trust it before it installs the package.
 
     In the package, Windows installs the backup service together with the app (it runs as LocalSystem
     and starts with Windows) and removes it when the app is uninstalled. Jobs, servers and history stay
-    in %ProgramData%\ProxmoxBackupClient, so they are shared with a folder install.
+    in %ProgramData%\Parachute, so they survive reinstalling.
 
     -Install installs the package on this computer, asking for administrator rights:
       - trusts the certificate (Local Computer > Trusted People);
-      - removes the service of an older folder install, because both use the
-        same service name; the folder itself is left alone;
+      - removes the package from before the rename (ProxmoxBackupClient); your data moves along;
       - installs or updates the package and checks that the service runs.
 
 .PARAMETER Runtime
@@ -46,7 +45,7 @@ param(
     [switch]$Publish,
     [switch]$Install,
     [switch]$NoBuild,
-    [string]$Publisher = 'CN=Proxmox Backup Client self-signed'
+    [string]$Publisher = 'CN=Parachute self-signed'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,13 +53,13 @@ Set-StrictMode -Version Latest
 
 $root = $PSScriptRoot
 $artifacts = Join-Path $root 'artifacts'
-$ServiceName = 'ProxmoxBackupClient'
-$PackageName = 'ProxmoxBackupClient'
+$ServiceName = 'Parachute'
+$PackageName = 'Parachute'
 $version = ([xml](Get-Content (Join-Path $root 'Directory.Build.props'))).Project.PropertyGroup.Version
 $packageVersion = (@($version.Split('.')) + @('0', '0', '0', '0'))[0..3] -join '.'   # MSIX needs four parts
 $arch = if ($Runtime -eq 'win-arm64') { 'arm64' } else { 'x64' }
-$msix = Join-Path $artifacts "ProxmoxBackupClient-$version-$Runtime.msix"
-$cerFile = Join-Path $artifacts 'ProxmoxBackupClient.cer'
+$msix = Join-Path $artifacts "Parachute-$version-$Runtime.msix"
+$cerFile = Join-Path $artifacts 'Parachute.cer'
 # Fixed: identifies the app's notification activator to Windows.
 $toastActivatorClsid = '6B2C8F4E-3D1A-4C7B-9E25-8A4F1D0C7B93'
 
@@ -140,7 +139,7 @@ function Get-SigningCertificate {
     if (-not $cert) {
         Write-Host "Creating a self-signed code signing certificate '$Publisher' (Current User > Personal)..."
         $cert = New-SelfSignedCertificate -Type Custom -Subject $Publisher -KeyUsage DigitalSignature `
-            -FriendlyName 'Proxmox Backup Client package signing' -CertStoreLocation Cert:\CurrentUser\My `
+            -FriendlyName 'Parachute package signing' -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable `
             -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}') -NotAfter (Get-Date).AddYears(5)
     }
     $cert
@@ -151,7 +150,7 @@ function Build-Package {
         & (Join-Path $root 'publish.ps1') -Runtime $Runtime -SkipTests
     }
     $source = Join-Path $artifacts "publish\$Runtime"
-    foreach ($file in 'ProxmoxBackup.exe', 'ProxmoxBackupService.exe', 'Assets\AppIcon.png') {
+    foreach ($file in 'Parachute.exe', 'ParachuteService.exe', 'Assets\AppIcon.png') {
         if (-not (Test-Path (Join-Path $source $file))) { throw "$file is missing from $source. Run .\publish.ps1 first, or use -Publish." }
     }
     $makeappx = Get-SdkTool 'makeappx.exe'
@@ -186,7 +185,7 @@ function Build-Package {
   <Identity Name="$PackageName" Publisher="$([Security.SecurityElement]::Escape($cert.Subject))" Version="$packageVersion" ProcessorArchitecture="$arch" />
   <Properties>
     <DisplayName>Parachute</DisplayName>
-    <PublisherDisplayName>Proxmox Backup Client for Windows</PublisherDisplayName>
+    <PublisherDisplayName>cyberjunky</PublisherDisplayName>
     <Logo>Assets\Package\StoreLogo.png</Logo>
   </Properties>
   <Dependencies>
@@ -196,14 +195,14 @@ function Build-Package {
     <Resource Language="en-us" />
   </Resources>
   <Applications>
-    <Application Id="App" Executable="ProxmoxBackup.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="App" Executable="Parachute.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements DisplayName="Parachute" Description="Proxmox Backup Client"
         BackgroundColor="transparent" Square150x150Logo="Assets\Package\Square150x150Logo.png" Square44x44Logo="Assets\Package\Square44x44Logo.png" />
       <Extensions>
         <!-- Starts the app with its package identity: used to restart it elevated and by the sign-in task. -->
-        <uap3:Extension Category="windows.appExecutionAlias" Executable="ProxmoxBackup.exe" EntryPoint="Windows.FullTrustApplication">
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="Parachute.exe" EntryPoint="Windows.FullTrustApplication">
           <uap3:AppExecutionAlias>
-            <desktop:ExecutionAlias Alias="ProxmoxBackup.exe" />
+            <desktop:ExecutionAlias Alias="Parachute.exe" />
           </uap3:AppExecutionAlias>
         </uap3:Extension>
         <desktop:Extension Category="windows.toastNotificationActivation">
@@ -211,13 +210,13 @@ function Build-Package {
         </desktop:Extension>
         <com:Extension Category="windows.comServer">
           <com:ComServer>
-            <com:ExeServer Executable="ProxmoxBackup.exe" Arguments="----AppNotificationActivated:" DisplayName="Parachute notifications">
+            <com:ExeServer Executable="Parachute.exe" Arguments="----AppNotificationActivated:" DisplayName="Parachute notifications">
               <com:Class Id="$toastActivatorClsid" />
             </com:ExeServer>
           </com:ComServer>
         </com:Extension>
         <!-- The backup service: installed, started and removed with the package. -->
-        <desktop6:Extension Category="windows.service" Executable="ProxmoxBackupService.exe" EntryPoint="Windows.FullTrustApplication">
+        <desktop6:Extension Category="windows.service" Executable="ParachuteService.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop6:Service Name="$ServiceName" StartupType="auto" StartAccount="localSystem" />
         </desktop6:Extension>
       </Extensions>
@@ -251,19 +250,13 @@ function Install-Package {
     Write-Host 'Trusting the signing certificate (Local Computer > Trusted People)...'
     Import-Certificate -FilePath $cerFile -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 
-    # A folder install registers a service with the same name; the package brings its own.
-    $existing = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'"
-    if ($existing -and $existing.PathName -notmatch '\\WindowsApps\\') {
-        Write-Host "Removing the service of the folder install ($($existing.PathName))..."
-        if ($existing.State -ne 'Stopped') {
-            Stop-Service -Name $ServiceName -Force
-            (Get-Service -Name $ServiceName).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
-        }
-        & sc.exe delete $ServiceName | Out-Null
-        for ($i = 0; $i -lt 20 -and (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
-        Get-Process -Name 'ProxmoxBackup' -ErrorAction SilentlyContinue |
-            Where-Object { $_.Path -and $_.Path -notmatch '\\WindowsApps\\' } | Stop-Process -Force
-        Write-Host "  The folder $(Split-Path ($existing.PathName.Trim('"')) -Parent) is no longer used; you can delete it."
+    # Before the rename the package was called ProxmoxBackupClient (service ProxmoxBackupClient). Remove it, so its
+    # service stops; the new service moves %ProgramData%\ProxmoxBackupClient to %ProgramData%\Parachute when it starts.
+    $old = Get-AppxPackage -Name 'ProxmoxBackupClient' -ErrorAction SilentlyContinue
+    if ($old) {
+        Write-Host "Removing the old ProxmoxBackupClient package $($old.Version) (your jobs and history are kept)..."
+        $old | Remove-AppxPackage
+        for ($i = 0; $i -lt 40 -and (Get-Service -Name 'ProxmoxBackupClient' -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
     }
 
     Write-Host "Installing $msix..."
@@ -275,9 +268,27 @@ function Install-Package {
     (Get-Service -Name $ServiceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
     Write-Host 'Installed; the backup service is running. Start "Parachute" from the Start menu.' -ForegroundColor Green
 
-    $task = & schtasks.exe /Query /TN 'Proxmox Backup Client\Notification area' /XML 2>$null
-    if ($LASTEXITCODE -eq 0 -and ($task -join '') -notmatch 'WindowsApps') {
-        Write-Host 'The sign-in task still starts the folder install: in the app, turn "Start in the notification area" off and on again.' -ForegroundColor Yellow
+    # The sign-in task starts the app elevated without a prompt, so it must start the exe in the install folder
+    # (writable only by the system), never the execution alias in the user's profile. Each update installs into a
+    # new folder, so point the task there; a task from before the rename moves to its new name.
+    $exe = Join-Path (Get-AppxPackage -Name 'Parachute').InstallLocation 'Parachute.exe'
+    # schtasks reports a missing task on stderr, which Windows PowerShell turns into a stopping error here.
+    $ErrorActionPreference = 'Continue'
+    foreach ($name in 'Parachute\Notification area', 'Proxmox Backup Client\Notification area') {
+        $xml = & schtasks.exe /Query /TN $name /XML 2>$null
+        if ($LASTEXITCODE -ne 0) { continue }
+        $command = [Security.SecurityElement]::Escape("`"$exe`"")
+        $xml = ($xml -join "`n") -replace '<Command>[^<]*</Command>', "<Command>$command</Command>" -replace 'Proxmox Backup Client', 'Parachute'
+        $file = Join-Path ([IO.Path]::GetTempPath()) "parachute-task-$([guid]::NewGuid().ToString('N')).xml"
+        [IO.File]::WriteAllText($file, $xml, [Text.Encoding]::Unicode)
+        & schtasks.exe /Create /TN 'Parachute\Notification area' /XML $file /F | Out-Null
+        $ok = $LASTEXITCODE -eq 0
+        Remove-Item $file -ErrorAction SilentlyContinue
+        if ($ok -and $name -ne 'Parachute\Notification area') {
+            & schtasks.exe /Delete /TN $name /F | Out-Null
+            Write-Host 'Moved the sign-in task to "Parachute\Notification area".'
+        }
+        if ($ok) { break }
     }
 }
 

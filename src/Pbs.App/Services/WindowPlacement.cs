@@ -7,13 +7,13 @@ namespace Pbs.App.Services;
 public sealed record WindowPlacementData(int X, int Y, int Width, int Height, bool Maximized);
 
 /// <summary>
-/// Remembers the window placement per user, in %LocalAppData%\ProxmoxBackupClient\window.json
+/// Remembers the window placement per user, in %LocalAppData%\Parachute\window.json
 /// (not in the machine-wide configuration, which belongs to all administrators and the service).
 /// </summary>
 public static class WindowPlacement
 {
     private static string FilePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ProxmoxBackupClient", "window.json");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Parachute", "window.json");
 
     public static WindowPlacementData? Load()
     {

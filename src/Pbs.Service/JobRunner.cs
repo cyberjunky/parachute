@@ -131,7 +131,7 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
             result.SnapshotTime, logFile));
         ApplyLogRetention(config.Settings.LogRetentionDays);
 
-        // Event Log entries let monitoring tools pick up failures (Application log, source "ProxmoxBackupClient").
+        // Event Log entries let monitoring tools pick up failures (Application log, source "Parachute").
         switch (result.Outcome)
         {
             case RunOutcome.Success:
