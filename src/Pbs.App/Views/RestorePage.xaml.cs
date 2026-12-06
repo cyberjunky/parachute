@@ -391,10 +391,24 @@ public sealed partial class RestorePage : Page
         SelectionText.Text = "Preparing restore…";
 
         var warnings = new List<string>();
-        var log = new DelegateJobLog((level, message) =>
+        void Collect(LogLevel level, string message)
         {
             if (level >= LogLevel.Warning) lock (warnings) if (warnings.Count < 200) warnings.Add(message);
-        });
+        }
+
+        // Like a backup, a restore keeps a log in the logs folder and a line in Activity.
+        var started = DateTime.Now;
+        string where = options.Value.Target ?? "the original location";
+        var snapshot = (SnapshotBox.SelectedItem as SnapshotItem)?.Snapshot;
+        string logFile = Path.Combine(AppPaths.LogsDirectory, started.ToString("yyyy-MM"), $"Restore_{started:yyyyMMdd-HHmmss}.log");
+        FileJobLog? fileLog = null;
+        try { fileLog = new FileJobLog(logFile, Collect); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        IJobLog log = fileLog ?? (IJobLog)new DelegateJobLog(Collect);
+        log.Info($"Restore from {(ServerBox.SelectedItem as ServerConfig)?.DisplayName} › {DatastoreBox.SelectedItem}"
+            + (Namespace is { } ns ? $" › {ns}" : "")
+            + (snapshot is null ? "" : $", snapshot {snapshot.BackupType}/{snapshot.BackupId} of {DateTimeOffset.FromUnixTimeSeconds(snapshot.BackupTime).LocalDateTime:g}"));
+        log.Info($"Restoring to {where}, existing files: {options.Value.Mode}");
+        foreach (var entry in selected) log.Info($"  {entry.Path}");
         var dispatcher = App.Dispatcher;
         RestoreResult result;
         try
@@ -414,8 +428,15 @@ public sealed partial class RestorePage : Page
             RestoreProgress.Visibility = Visibility.Collapsed;
             UpdateSelection();
         }
-
-        string where = options.Value.Target ?? "the original location";
+        if (result.Outcome == RunOutcome.Failed && result.Error is { } failure) log.Error($"Restore failed: {failure}");
+        fileLog?.Dispose();
+        try
+        {
+            RunHistory.Append(new RunRecord(RunKinds.RestoreJobId, "Restore", RunKinds.Restore, started, DateTime.Now, result.Outcome,
+                result.Outcome == RunOutcome.Failed ? result.Error : $"to {where}", result.Bytes, 0, result.Files, result.Errors,
+                snapshot?.BackupTime, fileLog is null ? null : logFile));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         string summary = $"{result.Files:N0} file{(result.Files == 1 ? "" : "s")} ({Format.Bytes(result.Bytes)}) restored to {where}.";
         switch (result.Outcome)
         {

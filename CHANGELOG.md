@@ -1,8 +1,12 @@
-﻿# Changelog
+# Changelog
 
 All notable changes to Parachute are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [1.1.2] - 2026-12-06
+
+### Added
+
+- Restores write a log file to the logs folder (`Restore_<date>-<time>.log`), like backups. It lists the source snapshot, the selected items, the target and every item that could not be restored. Each restore also appears in *Activity* as a "Restore" entry.
 
 ### Fixed
 
@@ -14,7 +18,7 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 ### Fixed
 
 - *Open logs folder* and opening a run's log failed with "Access is denied". Explorer and Notepad never run elevated, so the app now gives your own account read-only access to the logs folder when you open it. The rest of the data folder stays limited to Administrators and SYSTEM.
-- *Settings â†’ Open data folder* is now *Open logs folder*, for the same reason.
+- *Settings → Open data folder* is now *Open logs folder*, for the same reason.
 - Opening a folder from the app (logs, a restore target) could silently do nothing; folders now always open in Explorer.
 
 ### Added

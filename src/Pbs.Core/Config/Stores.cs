@@ -221,6 +221,15 @@ public static class StateStore
 }
 
 /// <summary>One finished run, appended to history.jsonl.</summary>
+public static class RunKinds
+{
+    public const string Backup = "Backup";
+    public const string Restore = "Restore";
+
+    /// <summary>Restores are listed in Activity as one "job" of their own.</summary>
+    public static readonly Guid RestoreJobId = new("5e57a7e0-0000-4000-8000-00000000a11d");
+}
+
 public sealed record RunRecord(
     Guid JobId,
     string JobName,

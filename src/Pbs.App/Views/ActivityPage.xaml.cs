@@ -18,6 +18,10 @@ public sealed class RunItem(RunRecord r)
     public string Title => $"{r.JobName} · {Ui.Outcome(r.Outcome)}";
     public string Detail => r.Outcome is RunOutcome.Failed && r.Error is { } e
         ? e
+        : r.Kind == RunKinds.Restore
+        ? $"{r.Files:N0} files · {Format.Bytes(r.BytesRead)} restored"
+          + (r.Warnings > 0 ? $" · {r.Warnings:N0} item(s) not restored" : "")
+          + (r.Error is { } where && r.Outcome is not RunOutcome.Failed ? $" · {where}" : "")
         : $"{r.Files:N0} files · {Format.Bytes(r.BytesRead)} read · {Format.Bytes(r.BytesUploaded)} uploaded"
           + (r.Warnings > 0 ? $" · {r.Warnings:N0} warning(s)" : "")
           + (r.Error is { } err && r.Outcome is not RunOutcome.Failed ? $" · {err}" : "");
