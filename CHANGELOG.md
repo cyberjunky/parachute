@@ -1,13 +1,20 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to Parachute are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [1.1.2] - 2026-12-06
+
+### Fixed
+
+- *Restore* shows new snapshots after a backup without clicking reload: the lists refresh when a backup finishes and when you come back to the page. The group you chose stays selected, and a snapshot you are browsing is left open.
+- Two jobs may now use the same backup group when they back up the same data (same folders and excludes, no conflicting retention), for example a scheduled job and a disabled copy for manual runs. Jobs with different data are still refused, now with the reason.
 
 ## [1.1.1] - 2026-12-05
 
 ### Fixed
 
 - *Open logs folder* and opening a run's log failed with "Access is denied". Explorer and Notepad never run elevated, so the app now gives your own account read-only access to the logs folder when you open it. The rest of the data folder stays limited to Administrators and SYSTEM.
-- *Settings → Open data folder* is now *Open logs folder*, for the same reason.
+- *Settings â†’ Open data folder* is now *Open logs folder*, for the same reason.
 - Opening a folder from the app (logs, a restore target) could silently do nothing; folders now always open in Explorer.
 
 ### Added
@@ -35,4 +42,5 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 
 - First version in this repository: backup jobs with Volume Shadow Copy, scheduling, restore, the notification area icon and the MSIX package.
 
+[1.1.2]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.2
 [1.1.1]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.1

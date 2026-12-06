@@ -11,7 +11,7 @@
     <Company>cyberjunky</Company>
     <Product>Parachute</Product>
     <Description>Proxmox Backup Client</Description>
-    <Version>1.1.1</Version>
+    <Version>1.1.2</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>false</InvariantGlobalization>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>

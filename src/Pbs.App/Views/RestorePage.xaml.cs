@@ -55,6 +55,7 @@ public sealed partial class RestorePage : Page
     private CancellationTokenSource? _restoreCts;
     private Guid? _preferredJob;
     private bool _suppress;
+    private DateTime _listedAt = DateTime.MinValue;   // when the groups and snapshots were last fetched
 
     public RestorePage()
     {
@@ -62,7 +63,16 @@ public sealed partial class RestorePage : Page
         Entries.ItemsSource = _entries;
         Crumbs.ItemsSource = _crumbs;
         NavigationCacheMode = NavigationCacheMode.Required;   // keep the open snapshot while switching pages
+        App.Monitor.RunFinished += async (_, _) =>
+        {
+            // A new snapshot: show it right away, unless the user is browsing inside a snapshot.
+            if (IsLoaded && _stack.Count <= 1) await LoadGroupsAsync();
+        };
     }
+
+    /// <summary>A backup finished after the lists were fetched, so they miss its snapshot.</summary>
+    private bool ListsAreStale =>
+        App.Monitor.Status?.Jobs.Max(j => j.State.LastFinished) is { } last && last > _listedAt;
 
     private static App App => App.Current;
 
@@ -77,6 +87,8 @@ public sealed partial class RestorePage : Page
             ServerBox.SelectedItem = (job is null ? null : App.Config.FindServer(job.ServerId)) ?? App.Config.Servers.FirstOrDefault();
             if (App.Config.Servers.Count == 0) SetPlaceholder("Add a server first (Servers page).");
         }
+        else if (ListsAreStale && DatastoreBox.SelectedItem is not null)
+            _ = LoadGroupsAsync();
     }
 
     private JobConfig? PreferredJob =>
@@ -156,9 +168,11 @@ public sealed partial class RestorePage : Page
 
     private async Task LoadGroupsAsync()
     {
+        string? current = (GroupBox.SelectedItem as GroupItem)?.Group.BackupId;   // keep the user's choice
         await CloseSnapshotAsync();
         GroupBox.ItemsSource = null;
         if (DatastoreBox.SelectedItem is not string store || NamespaceBox.SelectedItem is null) return;
+        _listedAt = DateTime.Now;
         await LoadAsync(async (api, ct) =>
         {
             var groups = (await api.ListGroupsAsync(store, Namespace, ct))
@@ -166,7 +180,8 @@ public sealed partial class RestorePage : Page
                 .OrderByDescending(g => g.LastBackup)
                 .Select(g => new GroupItem(g)).ToList();
             GroupBox.ItemsSource = groups;
-            GroupBox.SelectedItem = groups.FirstOrDefault(g => g.Group.BackupId.Equals(PreferredJob?.BackupId, StringComparison.OrdinalIgnoreCase))
+            GroupBox.SelectedItem = groups.FirstOrDefault(g => g.Group.BackupId.Equals(current, StringComparison.OrdinalIgnoreCase))
+                                    ?? groups.FirstOrDefault(g => g.Group.BackupId.Equals(PreferredJob?.BackupId, StringComparison.OrdinalIgnoreCase))
                                     ?? groups.FirstOrDefault();
             if (groups.Count == 0) SetPlaceholder("There are no file backups in this datastore yet.");
         });

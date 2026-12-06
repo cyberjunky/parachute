@@ -196,4 +196,18 @@ public sealed class BackupLogicTests
         }
         finally { File.Delete(file); }
     }
+
+    [TestMethod]
+    public void JobsShareAGroupOnlyWithTheSameData()
+    {
+        static JobConfig Job(string[] sources, RetentionPolicy? keep = null, params string[] excludes) =>
+            new() { Sources = [.. sources], Excludes = [.. excludes], Retention = keep };
+
+        var scheduled = Job([@"C:\Users\Ana\Documents", @"D:\"], new RetentionPolicy(KeepDaily: 7));
+        Assert.IsTrue(JobGroups.SameData(scheduled, Job([@"d:\", @"C:\Users\Ana\Documents\"])));                 // order, case, trailing \, no retention
+        Assert.IsTrue(JobGroups.SameData(scheduled, Job([@"C:\Users\Ana\Documents", @"D:\"], new RetentionPolicy(KeepDaily: 7))));
+        Assert.IsFalse(JobGroups.SameData(scheduled, Job([@"C:\Users\Ana\Documents"])));                       // other folders
+        Assert.IsFalse(JobGroups.SameData(scheduled, Job([@"C:\Users\Ana\Documents", @"D:\"], null, "*.tmp")));  // other excludes
+        Assert.IsFalse(JobGroups.SameData(scheduled, Job([@"C:\Users\Ana\Documents", @"D:\"], new RetentionPolicy(KeepDaily: 3))));
+    }
 }

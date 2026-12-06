@@ -422,10 +422,15 @@ public sealed partial class JobEditorPage : Page
         if (job.Sources.Count == 0) return "Add at least one folder or drive to back up.";
         if (job.Schedule.Kind == ScheduleKind.Daily && job.Schedule.Days.Count == 0) return "Choose at least one day.";
         if (job.Retention is { IsEmpty: true }) return "Enter how many snapshots to keep, or turn off removing old snapshots.";
+        // Jobs may share a backup group only when they back up the same data: otherwise each run compares
+        // against the other job's snapshot (and reads everything again), and retention removes the other's snapshots.
         var clash = App.Config.Jobs.FirstOrDefault(j => j.Id != job.Id && j.ServerId == job.ServerId
             && j.Datastore == job.Datastore && (j.Namespace ?? "") == (job.Namespace ?? "")
-            && j.BackupId.Equals(job.BackupId, StringComparison.OrdinalIgnoreCase));
-        if (clash is not null) return $"The job “{clash.Name}” already uses this backup group. Give this job its own group name.";
+            && j.BackupId.Equals(job.BackupId, StringComparison.OrdinalIgnoreCase)
+            && !JobGroups.SameData(j, job));
+        if (clash is not null)
+            return $"The job “{clash.Name}” already uses this backup group for other folders or settings. Jobs in one group "
+                + "should back up the same data; give this job its own group name.";
         return null;
     }
 
