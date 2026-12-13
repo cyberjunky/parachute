@@ -50,6 +50,24 @@ public sealed partial class HomePage : Page
         }
         Active.Update(status?.Active);
 
+        // Storage as of the last run; jobs on the same datastore share one line, the most recent.
+        var low = config.Jobs
+            .Select(j => (Job: j, Space: status?.Jobs.FirstOrDefault(s => s.JobId == j.Id)?.State.Storage))
+            .Where(x => x.Space is not null)
+            .GroupBy(x => (x.Job.ServerId, x.Job.Datastore))
+            .Select(g => g.MaxBy(x => x.Space!.Checked))
+            .Where(x => x.Space!.Warning() is not null).ToList();
+        StorageInfo.IsOpen = low.Count > 0;
+        if (low.Count > 0)
+        {
+            bool full = low.Any(x => x.Space!.IsFull());
+            StorageInfo.Severity = full ? InfoBarSeverity.Error : InfoBarSeverity.Warning;
+            StorageInfo.Title = full ? "The backup server's storage is full" : "The backup server is running out of space";
+            StorageInfo.Message = string.Join("\n", low.Select(x =>
+                    $"{config.FindServer(x.Job.ServerId)?.DisplayName ?? "?"} › {x.Job.Datastore}: {x.Space!.Warning()} Checked {Ui.When(x.Space.Checked)}."))
+                + "\nRemove old snapshots on the server, then run garbage collection there.";
+        }
+
         // Service status.
         ServiceInfo.IsOpen = true;
         ServiceAction.Visibility = Visibility.Visible;

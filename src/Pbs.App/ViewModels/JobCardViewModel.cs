@@ -47,6 +47,7 @@ public sealed partial class JobCardViewModel(Guid id) : ObservableObject
         IsEnabled = job.Enabled;
         var server = config.FindServer(job.ServerId);
         Destination = $"{server?.DisplayName ?? "?"} › {job.Datastore}{(string.IsNullOrEmpty(job.Namespace) ? "" : " › " + job.Namespace)}";
+        if (status?.Jobs.FirstOrDefault(j => j.JobId == Id)?.State.Storage is { } space) Destination += $" · {space.Describe()}";
         Schedule = job.Enabled ? job.Schedule.Describe() : "Disabled";
 
         var js = status?.Jobs.FirstOrDefault(j => j.JobId == Id);

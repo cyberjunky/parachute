@@ -44,7 +44,8 @@ public sealed record BackupResult(
     string? Error,
     bool CanRetry = false,
     bool GroupLocked = false,
-    double? VerifyRate = null);
+    double? VerifyRate = null,
+    StorageSpace? Storage = null);
 
 /// <summary>
 /// Writes one snapshot as a split pxar archive, the format of proxmox-backup-client's "metadata"
@@ -70,6 +71,7 @@ public static class BackupEngine
 
         ShadowCopySet? vss = null;
         PreviousArchive? previous = null;
+        StorageWatch? storage = null;
         long? snapshotTime = null;
         try
         {
@@ -94,6 +96,9 @@ public static class BackupEngine
             log.Info($"Started snapshot host/{request.BackupId}/{backupTime.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ} on {request.Endpoint}");
             if (request.Throttle is { } throttle)
                 log.Info($"Upload limited to {throttle.BytesPerSecond * 8 / 1_000_000.0:0.#} Mbit/s");
+
+            storage = await StorageWatch.StartAsync(request.Endpoint, log, ct);
+            if (storage.Space?.IsFull() == true) throw new IOException("The backup server's storage is full.");
 
             // The previous snapshot's indexes make its chunks known to this session (no re-upload).
             var chunks = new SessionChunks();
@@ -141,12 +146,14 @@ public static class BackupEngine
                 }
             }
 
-            await using var metadata = await ChunkStream.CreateAsync(session, chunks, stats, MetadataArchiveName, 2, request.Throttle, ct);
-            await using var payload = await ChunkStream.CreateAsync(session, chunks, stats, PayloadArchiveName, request.UploadConcurrency, request.Throttle, ct);
+            await using var metadata = await ChunkStream.CreateAsync(session, chunks, stats, MetadataArchiveName, 2, request.Throttle, storage.UploadToken);
+            await using var payload = await ChunkStream.CreateAsync(session, chunks, stats, PayloadArchiveName, request.UploadConcurrency, request.Throttle, storage.UploadToken);
 
             Phase("Backing up files");
-            var walker = new ArchiveWalker(metadata, payload, previous, filter, map, stats, log, ct);
+            var walker = new ArchiveWalker(metadata, payload, previous, filter, map, stats, log, storage.UploadToken);
             await Task.Factory.StartNew(() => walker.Run(tree), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            await storage.StopAsync();   // from here on little is written: let the snapshot finish
+            storage.UploadToken.ThrowIfCancellationRequested();
 
             stats.CurrentPath = null;
             Phase("Finishing upload");
@@ -160,6 +167,10 @@ public static class BackupEngine
             if (previous is not null)
                 log.Info($"{stats.FilesUnchanged:N0} unchanged files ({Format.Bytes(stats.BytesUnchanged)}) were not read again; " +
                          $"{stats.Files - stats.FilesUnchanged:N0} files read");
+
+            // End both sessions now: on the server they lock the previous snapshot, so retention could not remove it.
+            if (previous is not null) await previous.DisposeAsync();
+            await session.DisposeAsync();
 
             // The upload is done: no percentage from here on, the server does not report any.
             stats.EstimatedTotal = 0;
@@ -177,12 +188,13 @@ public static class BackupEngine
             if (request.Retention is { IsEmpty: false } retention)
             {
                 Phase("Applying retention");
+                if (!request.VerifyAfterBackup) await Task.Delay(TimeSpan.FromSeconds(2), ct);   // the server needs a moment to release the locks
                 await PruneAsync(request, retention, log, stats, ct);
             }
 
             var outcome = stats.Warnings > 0 ? RunOutcome.Warning : RunOutcome.Success;
             return new BackupResult(outcome, started, DateTimeOffset.Now, snapshotTime, stats.Snapshot("Completed"), null,
-                VerifyRate: verifyRate);
+                VerifyRate: verifyRate, Storage: await StorageSpace.QueryAsync(request.Endpoint, log, ct) ?? storage.Space);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -196,6 +208,18 @@ public static class BackupEngine
             return new BackupResult(RunOutcome.Failed, started, DateTimeOffset.Now, null, stats.Snapshot("Failed"),
                 "The backup group is in use by another session on the server", CanRetry: true, GroupLocked: true);
         }
+        catch (Exception ex) when (storage?.StoppedUpload == true || storage?.Space?.IsFull() == true || StorageSpace.IsFullError(ex))
+        {
+            var space = await StorageSpace.QueryAsync(request.Endpoint, log, CancellationToken.None) ?? storage?.Space;
+            string error = $"The storage of datastore '{request.Endpoint.Datastore}' on the backup server is full" +
+                           $"{(space is null ? "" : $" ({space.Describe()})")}. Make room on the server, then run the job again";
+            log.Error($"Backup failed: {error}");
+            log.Info("This run saved no snapshot; earlier snapshots are not affected. To make room, remove old snapshots on the server " +
+                     "(Prune) and then run Garbage Collection. It only frees data that has not been used for 24 hours, " +
+                     "so the space of removed snapshots, and of this run, can take a day to come back");
+            log.Debug(ex.ToString());
+            return new BackupResult(RunOutcome.Failed, started, DateTimeOffset.Now, null, stats.Snapshot("Failed"), error, Storage: space);
+        }
         catch (Exception ex)
         {
             log.Error($"Backup failed: {ex.Message}");
@@ -207,6 +231,7 @@ public static class BackupEngine
         {
             vss?.Dispose();
             if (previous is not null) await previous.DisposeAsync();
+            if (storage is not null) await storage.DisposeAsync();
         }
     }
 

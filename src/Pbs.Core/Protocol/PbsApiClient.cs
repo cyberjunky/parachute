@@ -43,6 +43,9 @@ public sealed class PbsApiClient : IDisposable
     public Task<DatastoreStatus> GetDatastoreStatusAsync(string store, CancellationToken ct = default) =>
         GetAsync($"admin/datastore/{Esc(store)}/status", PbsJson.Default.ApiResponseDatastoreStatus, ct);
 
+    public Task<List<DatastoreUsage>> ListDatastoreUsageAsync(CancellationToken ct = default) =>
+        GetAsync("status/datastore-usage", PbsJson.Default.ApiResponseListDatastoreUsage, ct);
+
     public Task<List<NamespaceInfo>> ListNamespacesAsync(string store, CancellationToken ct = default) =>
         GetAsync($"admin/datastore/{Esc(store)}/namespace", PbsJson.Default.ApiResponseListNamespaceInfo, ct);
 

@@ -166,6 +166,7 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
             s.LastOutcome = result.Outcome;
             s.LastError = result.Error;
             if (result.VerifyRate is { } rate) s.VerifyRate = rate;
+            if (result.Storage is { } storage) s.Storage = storage;
             if (result.SnapshotTime is { } t) s.LastSnapshotTime = t;
             if (result.Outcome is RunOutcome.Success or RunOutcome.Warning) s.LastSuccess = result.Finished.LocalDateTime;
         });

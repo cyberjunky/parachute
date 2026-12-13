@@ -13,6 +13,9 @@ public sealed record NamespaceInfo(string Ns, string? Comment);
 
 public sealed record DatastoreStatus(long Total, long Used, long Avail);
 
+/// <summary>GET status/datastore-usage. The date (Unix time) is the server's forecast from last month's usage; in the past when usage does not grow.</summary>
+public sealed record DatastoreUsage(string Store, long? EstimatedFullDate);
+
 public sealed record BackupGroupInfo(
     string BackupType,
     string BackupId,
@@ -93,6 +96,7 @@ public sealed record TaskLogLine(long N, string T);
 [JsonSerializable(typeof(ApiResponse<List<DatastoreInfo>>))]
 [JsonSerializable(typeof(ApiResponse<List<NamespaceInfo>>))]
 [JsonSerializable(typeof(ApiResponse<DatastoreStatus>))]
+[JsonSerializable(typeof(ApiResponse<List<DatastoreUsage>>))]
 [JsonSerializable(typeof(ApiResponse<List<BackupGroupInfo>>))]
 [JsonSerializable(typeof(ApiResponse<List<SnapshotInfo>>))]
 [JsonSerializable(typeof(ApiResponse<List<PruneResult>>))]

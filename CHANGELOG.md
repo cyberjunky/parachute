@@ -2,6 +2,22 @@
 
 All notable changes to Parachute are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Free space on the backup server: the log and the job on *Home* show it, and *Home* and a notification warn when less than 10% is left or when the server expects its storage to be full within two weeks.
+- The free space is checked every 30 seconds during the upload. The backup stops when less than 1% (at most 1 GB) is left, instead of filling the server's disk completely.
+
+### Changed
+
+- When the server's storage is full, the job says so, with what to do about it, instead of "HTTP 400 Bad Request (inserting chunk on store … failed)".
+
+### Fixed
+
+- The *Restore* page kept the snapshot it showed open, also behind other pages and with the window closed to the notification area. The server locks an open snapshot, so pruning it failed with "unable to acquire snapshot lock". The connection now closes when you leave the page or after a minute without use, and opens again when needed.
+- *Remove old snapshots* ran while the backup still had the previous snapshot open, which could keep the server from removing that one.
+
 ## [1.1.4] - 2026-12-13
 
 ### Added

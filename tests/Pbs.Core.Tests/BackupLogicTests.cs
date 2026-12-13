@@ -279,6 +279,34 @@ public sealed class BackupLogicTests
     }
 
     [TestMethod]
+    public void StorageSpace_WarnsBeforeTheServerIsFull()
+    {
+        const long gb = 1L << 30;
+        var now = new DateTime(2026, 12, 13, 12, 0, 0);
+        StorageSpace Space(long availGb, int? fullInDays = null) =>
+            new(500 * gb, availGb * gb, fullInDays is { } d ? new DateTimeOffset(now.AddDays(d)).ToUnixTimeSeconds() : null, now);
+        Assert.IsNull(Space(200).Warning());
+        Assert.IsNull(Space(200, 60).Warning());       // full in two months: too early to warn
+        Assert.IsNull(Space(200, -5).Warning());       // a date in the past: usage is not growing
+        Assert.IsNotNull(Space(200, 7).Warning());
+        Assert.IsNotNull(Space(40).Warning());
+        Assert.IsFalse(Space(1).IsFull());
+        Assert.IsTrue(Space(0).IsFull());
+        Assert.IsFalse(new StorageSpace(10 * gb, gb / 2, null, now).IsFull());   // small datastore: 1% instead of 1 GB
+    }
+
+    [TestMethod]
+    public void StorageFull_IsRecognizedAndNotRetried()
+    {
+        static Exception Upload(string m) => new IOException("Upload failed", new Pbs.Core.Protocol.PbsException(400, m));
+        var full = Upload("inserting chunk on store 'Backups' failed for dedd2be4 - write failed: No space left on device (os error 28)");
+        Assert.IsTrue(StorageSpace.IsFullError(full));
+        Assert.IsFalse(Pbs.Core.Protocol.ConnectionFailure.IsTemporary(full));
+        Assert.IsFalse(StorageSpace.IsFullError(Upload("backup is blocked")));
+        Assert.IsFalse(StorageSpace.IsFullError(new IOException("No space left on device")));   // not from the server
+    }
+
+    [TestMethod]
     public void KeepAwake_RequestIsAccepted()
     {
         using var awake = new Pbs.Core.Native.KeepAwake("Parachute test");

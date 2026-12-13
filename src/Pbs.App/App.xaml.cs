@@ -148,6 +148,10 @@ public partial class App : Application
         Monitor = new ServiceMonitor(Dispatcher);
         Monitor.Changed += (_, _) => UpdateTray();
         Monitor.RunFinished += (_, e) => NotifyRunFinished(e.Job, e.Outcome, e.Error);
+        Monitor.StorageLow += (_, e) =>
+        {
+            if (Config.Settings.NotifyOnFailure) Notifications.Show("The backup server is running out of space", $"{e.Warning} Job “{e.Job}”.");
+        };
         Monitor.Start();
 
         if (!Program.SideBySide)

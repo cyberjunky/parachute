@@ -14,6 +14,7 @@ public sealed class ServiceMonitor
     private readonly DispatcherQueueTimer _timer;
     private bool _busy;
     private Dictionary<Guid, DateTime?> _lastFinished = [];
+    private readonly HashSet<Guid> _lowStorage = [];
 
     public ServiceMonitor(DispatcherQueue dispatcher)
     {
@@ -30,6 +31,9 @@ public sealed class ServiceMonitor
 
     /// <summary>A run finished (job name, outcome, error).</summary>
     public event EventHandler<(string Job, RunOutcome Outcome, string? Error)>? RunFinished;
+
+    /// <summary>A run found the server's storage low, and the job's run before it did not.</summary>
+    public event EventHandler<(string Job, string Warning)>? StorageLow;
 
     public void Start()
     {
@@ -83,6 +87,13 @@ public sealed class ServiceMonitor
     private void DetectFinishedRuns(ServiceStatus status)
     {
         var now = status.Jobs.ToDictionary(j => j.JobId, j => j.State.LastFinished);
+        foreach (var job in status.Jobs)
+        {
+            // A failed run already says it when the storage is full.
+            if (job.State.Storage?.Warning() is not { } warning) _lowStorage.Remove(job.JobId);
+            else if (_lowStorage.Add(job.JobId) && _lastFinished.Count > 0 && job.State.LastOutcome != RunOutcome.Failed)
+                StorageLow?.Invoke(this, (job.Name, warning));
+        }
         if (_lastFinished.Count > 0)
         {
             foreach (var job in status.Jobs)

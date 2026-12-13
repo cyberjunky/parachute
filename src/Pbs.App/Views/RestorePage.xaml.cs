@@ -50,6 +50,10 @@ public sealed partial class RestorePage : Page
     private readonly List<PxarEntry> _stack = [];   // root … current folder
     private SnapshotBrowser? _browser;
     private PxarReader? _reader;
+    private SnapshotRef? _snapshot;                // the snapshot being shown, also while its connection is closed
+    private PbsEndpoint? _snapshotEndpoint;
+    private readonly DispatcherTimer _idle = new() { Interval = IdleLimit };
+    private static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(1);
     private string? _archive;
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _restoreCts;
@@ -63,6 +67,7 @@ public sealed partial class RestorePage : Page
         Entries.ItemsSource = _entries;
         Crumbs.ItemsSource = _crumbs;
         NavigationCacheMode = NavigationCacheMode.Required;   // keep the open snapshot while switching pages
+        _idle.Tick += async (_, _) => await ReleaseSnapshotAsync();
         App.Monitor.RunFinished += async (_, _) =>
         {
             // A new snapshot: show it right away, unless the user is browsing inside a snapshot.
@@ -89,6 +94,42 @@ public sealed partial class RestorePage : Page
         }
         else if (ListsAreStale && DatastoreBox.SelectedItem is not null)
             _ = LoadGroupsAsync();
+    }
+
+    protected override async void OnNavigatedFrom(NavigationEventArgs e) => await ReleaseSnapshotAsync();
+
+    /// <summary>
+    /// Closes the connection to the shown snapshot but keeps the page as it is. While it is open the server
+    /// locks the snapshot and cannot prune it, so it must not stay open behind another page or in the tray.
+    /// </summary>
+    private async Task ReleaseSnapshotAsync()
+    {
+        if (_restoreCts is not null || Busy.IsActive) return;   // in use; the timer tries again
+        _idle.Stop();
+        if (_browser is not { } b) return;
+        _browser = null;
+        _reader = null;
+        try { await b.DisposeAsync(); } catch (Exception) { }
+    }
+
+    /// <summary>Opens the shown snapshot again after <see cref="ReleaseSnapshotAsync"/>. The caller has set Busy.</summary>
+    private async Task<PxarReader?> ReaderAsync(CancellationToken ct)
+    {
+        _idle.Stop();
+        _idle.Start();
+        if (_reader is not null || _snapshot is not { } snapshot || _snapshotEndpoint is not { } ep || _archive is not { } archive) return _reader;
+        if (_browser is null)
+        {
+            var opened = await SnapshotBrowser.OpenAsync(ep, snapshot, ct);
+            if (_snapshot != snapshot || _browser is not null)
+            {
+                await opened.DisposeAsync();   // another snapshot was chosen meanwhile
+                return null;
+            }
+            _browser = opened;
+        }
+        var reader = await _browser.GetReaderAsync(archive, ct);
+        return _snapshot == snapshot && _archive == archive ? _reader = reader : null;
     }
 
     private JobConfig? PreferredJob =>
@@ -216,6 +257,9 @@ public sealed partial class RestorePage : Page
             var browser = await SnapshotBrowser.OpenAsync(ep, snapshot, ct);
             if (ct.IsCancellationRequested) { await browser.DisposeAsync(); return; }
             _browser = browser;
+            _snapshot = snapshot;
+            _snapshotEndpoint = ep;
+            _idle.Start();
             _suppress = true;
             ArchiveBox.ItemsSource = browser.Archives.ToList();
             ArchiveBox.SelectedIndex = 0;
@@ -239,12 +283,15 @@ public sealed partial class RestorePage : Page
 
     private async Task OpenArchiveAsync(string archive)
     {
-        if (_browser is null) return;
+        if (_snapshot is null) return;
         Busy.IsActive = true;
         try
         {
             _archive = archive;
-            _reader = await _browser.GetReaderAsync(archive, _loadCts?.Token ?? default);
+            _reader = null;
+            if (_browser is { } open) _reader = await open.GetReaderAsync(archive, _loadCts?.Token ?? default);
+            else await ReaderAsync(default);
+            if (_reader is null) return;
             _stack.Clear();
             _stack.Add(await _reader.GetRootAsync());
             await ShowFolderAsync();
@@ -262,6 +309,9 @@ public sealed partial class RestorePage : Page
         _stack.Clear();
         _reader = null;
         _archive = null;
+        _snapshot = null;
+        _snapshotEndpoint = null;
+        _idle.Stop();
         UpButton.IsEnabled = false;
         RestoreButton.IsEnabled = false;
         ArchiveBox.Visibility = Visibility.Collapsed;
@@ -277,11 +327,12 @@ public sealed partial class RestorePage : Page
 
     private async Task ShowFolderAsync()
     {
-        if (_reader is null || _stack.Count == 0) return;
+        if (_snapshot is null || _stack.Count == 0) return;
         Busy.IsActive = true;
         try
         {
-            var list = await _reader.ListAsync(_stack[^1], _loadCts?.Token ?? default);
+            if (await ReaderAsync(default) is not { } reader || _stack.Count == 0) return;
+            var list = await reader.ListAsync(_stack[^1]);
             _entries.Clear();
             foreach (var entry in list.OrderBy(x => x.IsDirectory ? 0 : 1).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
                 _entries.Add(new EntryItem(entry));
@@ -351,8 +402,8 @@ public sealed partial class RestorePage : Page
         {
             bool atRoot = _stack.Count <= 1;
             RestoreButtonText.Text = atRoot ? "Restore everything…" : $"Restore “{_crumbs.LastOrDefault()}”…";
-            SelectionText.Text = _reader is null ? "" : "Select files and folders, or restore the whole folder you are in.";
-            RestoreButton.IsEnabled = !busy && _reader is not null && _stack.Count > 0;
+            SelectionText.Text = _snapshot is null ? "" : "Select files and folders, or restore the whole folder you are in.";
+            RestoreButton.IsEnabled = !busy && _snapshot is not null && _stack.Count > 0;
         }
         else
         {
@@ -370,7 +421,7 @@ public sealed partial class RestorePage : Page
 
     private async void OnRestore(object sender, RoutedEventArgs e)
     {
-        if (_browser is null || _archive is null || _stack.Count == 0) return;
+        if (_snapshot is null || _archive is not { } archive || _stack.Count == 0) return;
         var selected = Entries.SelectedItems.Cast<EntryItem>().Select(i => i.Entry).ToList();
         if (selected.Count == 0)
         {
@@ -413,8 +464,9 @@ public sealed partial class RestorePage : Page
         RestoreResult result;
         try
         {
-            var items = selected.Select(entry => new RestoreItem(_archive, entry)).ToList();
-            var browser = _browser;
+            var items = selected.Select(entry => new RestoreItem(archive, entry)).ToList();
+            await ReaderAsync(ct);   // the connection may have been closed while the page was idle
+            var browser = _browser ?? throw new IOException("The snapshot could not be opened.");
             result = await Task.Run(() => RestoreEngine.RunAsync(browser, items, options.Value.Target, options.Value.Mode, log,
                 p => dispatcher.TryEnqueue(() => ShowProgress(p)), ct), ct);
         }
