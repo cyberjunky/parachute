@@ -22,5 +22,8 @@ jobs:
       - name: Build
         run: dotnet build Parachute.slnx -c Release -p:Platform=x64
 
+      - name: Build Setup
+        run: dotnet build src/Pbs.Setup -c Release
+
       - name: Test
         run: dotnet test --project tests/Pbs.Core.Tests -c Release

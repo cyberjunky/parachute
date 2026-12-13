@@ -1,0 +1,122 @@
+<Window x:Class="Pbs.Setup.SetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Parachute Setup" Width="560" SizeToContent="Height" ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
+        Background="{DynamicResource Page}" Foreground="{DynamicResource Text}">
+  <Window.Resources>
+    <Style x:Key="BaseButton" TargetType="Button">
+      <Setter Property="MinWidth" Value="112" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="Padding" Value="18,0" />
+      <Setter Property="Background" Value="{DynamicResource Button}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Focus" CornerRadius="7" BorderThickness="2" BorderBrush="Transparent" Margin="-3">
+              <Border x:Name="Face" CornerRadius="5" BorderThickness="1" Margin="1"
+                      Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
+              </Border>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Face" Property="Opacity" Value="0.9" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Face" Property="Opacity" Value="0.75" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Face" Property="Opacity" Value="0.4" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Focus" Property="BorderBrush" Value="{DynamicResource Text}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
+    </Style>
+    <Style TargetType="ProgressBar">
+      <Setter Property="Height" Value="4" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ProgressBar">
+            <Grid ClipToBounds="True">
+              <Border x:Name="PART_Track" CornerRadius="2" Background="{DynamicResource Line}" />
+              <Border x:Name="PART_Indicator" CornerRadius="2" Background="{DynamicResource Accent}" HorizontalAlignment="Left" />
+              <Border x:Name="Moving" CornerRadius="2" Background="{DynamicResource Accent}" HorizontalAlignment="Left" Width="130" Visibility="Collapsed">
+                <Border.RenderTransform>
+                  <TranslateTransform x:Name="Offset" X="-130" />
+                </Border.RenderTransform>
+              </Border>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsIndeterminate" Value="True">
+                <Trigger.EnterActions>
+                  <BeginStoryboard x:Name="Run">
+                    <Storyboard RepeatBehavior="Forever">
+                      <DoubleAnimation Storyboard.TargetName="Offset" Storyboard.TargetProperty="X" From="-130" To="500" Duration="0:0:1.6">
+                        <DoubleAnimation.EasingFunction>
+                          <SineEase EasingMode="EaseInOut" />
+                        </DoubleAnimation.EasingFunction>
+                      </DoubleAnimation>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <StopStoryboard BeginStoryboardName="Run" />
+                </Trigger.ExitActions>
+                <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Moving" Property="Visibility" Value="Visible" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <StackPanel>
+    <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="32,30,32,28">
+      <Grid MinHeight="176">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="*" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Image Source="AppIcon.png" Width="72" Height="72" VerticalAlignment="Top" Margin="0,2,24,0" RenderOptions.BitmapScalingMode="HighQuality" />
+        <StackPanel Grid.Column="1">
+          <TextBlock x:Name="Heading" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock x:Name="Body" Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="21" Foreground="{DynamicResource TextSecondary}" />
+          <TextBox x:Name="Details" Margin="0,12,0,0" Padding="8" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="130" Visibility="Collapsed"
+                   VerticalScrollBarVisibility="Auto" FontSize="12.5" BorderThickness="1"
+                   Background="{DynamicResource Page}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Text}" />
+        </StackPanel>
+        <StackPanel x:Name="ProgressArea" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,20,0,0" Visibility="Hidden">
+          <DockPanel Margin="0,0,0,8">
+            <TextBlock x:Name="Percent" DockPanel.Dock="Right" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
+            <TextBlock x:Name="Activity" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
+          </DockPanel>
+          <ProgressBar x:Name="Progress" />
+        </StackPanel>
+      </Grid>
+    </Border>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="32,18">
+      <Button x:Name="ActionButton" Style="{StaticResource AccentButton}" IsDefault="True" Click="OnAction" />
+      <Button x:Name="CloseButton" Style="{StaticResource BaseButton}" IsCancel="True" Margin="10,0,0,0" Click="OnClose" />
+    </StackPanel>
+  </StackPanel>
+</Window>

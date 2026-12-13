@@ -50,17 +50,17 @@ jobs:
         shell: powershell
         run: |
           ./msix.ps1 -Runtime win-x64
-          ./msix.ps1 -Runtime win-arm64
+          ./msix.ps1 -Runtime win-arm64 -Setup
 
       - name: Publish the release
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $install = "### Install or update`n`nOpen PowerShell, paste this line and press Enter:`n`n``````powershell`nirm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex`n```````n`nIt asks for administrator rights, picks the right package for your PC and installs it. Please do not double-click the ``.msix``: it contains a Windows service, and the Windows installer window may get stuck at *Restart as administrator*.`n`n"
+          $install = "### Install or update`n`nDownload **ParachuteSetup.exe** below and open it. If Windows shows *Windows protected your PC*, click **More info** and then **Run anyway**: Parachute is signed with its own certificate, which Windows does not know. You do not need the other files.`n`nOr paste this line in PowerShell:`n`n``````powershell`nirm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex`n```````n`n"
           $notes = "$env:RUNNER_TEMP\notes.md"
           [IO.File]::WriteAllText($notes, $install + [IO.File]::ReadAllText($notes))
-          $files = @(Get-ChildItem artifacts -Filter "Parachute-${{ steps.version.outputs.version }}-*.msix").FullName + (Resolve-Path artifacts/Parachute.cer).Path
+          $files = @((Resolve-Path artifacts/ParachuteSetup.exe).Path) + @(Get-ChildItem artifacts -Filter "Parachute-${{ steps.version.outputs.version }}-*.msix").FullName + (Resolve-Path artifacts/Parachute.cer).Path
           gh release create $env:GITHUB_REF_NAME $files --title "Parachute ${{ steps.version.outputs.version }}" --notes-file "$env:RUNNER_TEMP\notes.md"
 
       - name: Remove the signing certificate

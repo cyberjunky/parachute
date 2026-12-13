@@ -6,6 +6,7 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 
 ### Added
 
+- `ParachuteSetup.exe` on the release page installs or updates Parachute: open it, confirm the Windows prompt and click *Install*. It picks the x64 or ARM64 package by itself.
 - `install.ps1` installs or updates Parachute with one command. Double-clicking the `.msix` could get stuck at *Restart as administrator*.
 
 ## [1.1.3] - 2026-12-13

@@ -28,6 +28,10 @@
 .PARAMETER Install
     Install the package on this computer when it is built.
 
+.PARAMETER Setup
+    Also build and sign artifacts\ParachuteSetup.exe, the installer for the release page. It downloads and
+    installs the latest GitHub release, not the package built here.
+
 .PARAMETER TrustRoot
     With -Install: also trust the certificate as a root (Trusted Root Certification Authorities), so the
     UAC prompt shows Parachute as a verified publisher instead of "Unknown publisher". Only for your own
@@ -52,6 +56,7 @@ param(
     [switch]$Install,
     [switch]$NoBuild,
     [switch]$TrustRoot,
+    [switch]$Setup,
     [string]$Publisher = 'CN=Parachute self-signed'
 )
 
@@ -262,6 +267,17 @@ function Build-Package {
     Write-Host "  $cerFile (certificate to trust)" -ForegroundColor Green
 }
 
+function Build-Setup {
+    Write-Host 'Building ParachuteSetup.exe' -ForegroundColor Cyan
+    $output = Join-Path $artifacts 'setup'
+    & dotnet build (Join-Path $root 'src\Pbs.Setup\Pbs.Setup.csproj') -c Release -o $output -v quiet -nologo
+    if ($LASTEXITCODE -ne 0) { throw "dotnet build failed with exit code $LASTEXITCODE." }
+    $exe = Join-Path $artifacts 'ParachuteSetup.exe'
+    Copy-Item (Join-Path $output 'ParachuteSetup.exe') $exe -Force
+    Invoke-Tool (Get-SdkTool 'signtool.exe') @('sign', '/fd', 'SHA256', '/sha1', (Get-SigningCertificate).Thumbprint, '/s', 'My', $exe)
+    Write-Host ("  {0} ({1:N0} KB)" -f $exe, ((Get-Item $exe).Length / 1KB)) -ForegroundColor Green
+}
+
 function Install-Package {
     if (-not (Test-Path $msix)) { throw "$msix was not found. Build it first (without -NoBuild)." }
 
@@ -314,7 +330,10 @@ function Install-Package {
     }
 }
 
-if (-not $NoBuild) { Build-Package }
+if (-not $NoBuild) {
+    Build-Package
+    if ($Setup) { Build-Setup }
+}
 
 if ($Install) {
     if (Test-Administrator) { Install-Package }

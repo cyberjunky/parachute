@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    ParachuteSetup.exe: a small installer for the release page. It targets .NET Framework 4.8, which is part
+    of Windows 10 (2004 and later) and 11, so one small file runs on x64 and ARM64 without installing anything first.
+    Not in Parachute.slnx; msix.ps1 -Setup builds and signs it.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <TargetPlatformMinVersion />
+    <SupportedOSPlatformVersion />
+    <RuntimeIdentifiers />
+    <Platforms>AnyCPU</Platforms>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>ParachuteSetup</AssemblyName>
+    <RootNamespace>Pbs.Setup</RootNamespace>
+    <AssemblyTitle>Parachute Setup</AssemblyTitle>
+    <Description>Parachute Setup</Description>
+    <DebugType>none</DebugType>
+    <ApplicationIcon>..\Pbs.App\Assets\AppIcon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Debug builds run without the administrator prompt, to look at the window and test the download. -->
+    <ApplicationManifest Condition="'$(Configuration)' == 'Debug'">app.debug.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Security" />
+    <Reference Include="System.ServiceProcess" />
+    <Reference Include="System.Web" />
+    <Reference Include="System.Web.Extensions" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Resource Include="..\Pbs.App\Assets\AppIcon.png" Link="AppIcon.png" />
+  </ItemGroup>
+</Project>

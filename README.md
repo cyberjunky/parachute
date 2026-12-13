@@ -24,13 +24,15 @@ It backs up files and folders to a PBS datastore and restores them again, with:
 
 ## Install
 
-Open PowerShell, paste this line and press Enter:
+Download **ParachuteSetup.exe** from the [latest release](https://github.com/cyberjunky/parachute/releases/latest) and open it (included from version 1.1.4 on). If Windows shows *Windows protected your PC*, click **More info** and then **Run anyway**: Parachute is signed with its own certificate, which Windows does not know.
+
+Or open PowerShell, paste this line and press Enter:
 
 ```powershell
 irm https://raw.githubusercontent.com/cyberjunky/parachute/main/install.ps1 | iex
 ```
 
-It asks for administrator rights and installs or updates Parachute. Details are under [Installation](#installation).
+Both ask for administrator rights and install or update Parachute. Details are under [Installation](#installation).
 
 ## Screenshots
 
@@ -74,13 +76,13 @@ Do these steps once in the PBS web interface.
 
 Parachute is installed as an MSIX package. The package holds the app **and** the backup service: Windows installs, starts and removes the service together with the app, and Parachute shows up in *Start* and *Settings → Apps* like any other app.
 
-Open PowerShell and run:
+Open **ParachuteSetup.exe** from the [latest release](https://github.com/cyberjunky/parachute/releases/latest) (from version 1.1.4 on), or run this in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/cyberjunky/parachute/main/install.ps1 | iex
 ```
 
-[install.ps1](install.ps1) asks for administrator rights, downloads the latest release for your computer (x64 or ARM64), checks its signature, trusts the certificate and installs the package. Run it from an account that is an administrator: Windows installs the app for the account that confirms the prompt.
+Both ask for administrator rights, download the latest release for your computer (x64 or ARM64), check its signature, trust the certificate and install the package ([install.ps1](install.ps1), [Setup](src/Pbs.Setup)). Run them from an account that is an administrator: Windows installs the app for the account that confirms the prompt.
 
 **Do not double-click the `.msix`.** It contains a Windows service, and the Windows installer window may get stuck at *Restart as administrator*.
 
@@ -97,7 +99,7 @@ Trusting the certificate allows only packages signed with its key; see [SECURITY
 
 Then start **Parachute** from the Start menu and accept the administrator (UAC) prompt.
 
-**Updating:** run the same command again, or install a newer package by hand. Windows stops the service and the app, replaces the files and starts the service again; a backup that is running is cancelled. Jobs, servers and history are kept in `%ProgramData%\Parachute`.
+**Updating:** open Setup or run the command again, or install a newer package by hand. Windows stops the service and the app, replaces the files and starts the service again; a backup that is running is cancelled. Jobs, servers and history are kept in `%ProgramData%\Parachute`.
 
 ## Configuration
 
