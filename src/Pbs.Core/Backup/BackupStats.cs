@@ -27,6 +27,23 @@ public sealed class BackupStats
     public long EstimatedTotal { get; set; }
     public volatile string? CurrentPath;
 
+    private long _estimateStart, _estimateMilliseconds;
+
+    /// <summary>
+    /// Progress by time, for work on the server that reports none (verification): reaches 100% after
+    /// <paramref name="expected"/>. Null ends it.
+    /// </summary>
+    internal void EstimateByTime(TimeSpan? expected)
+    {
+        Volatile.Write(ref _estimateStart, Environment.TickCount64);
+        Volatile.Write(ref _estimateMilliseconds, (long)(expected?.TotalMilliseconds ?? 0));
+    }
+
+    private double? TimeFraction =>
+        Volatile.Read(ref _estimateMilliseconds) is > 0 and var total
+            ? (double)(Environment.TickCount64 - Volatile.Read(ref _estimateStart)) / total
+            : null;
+
     internal void AddRead(long n) => Interlocked.Add(ref _bytesRead, n);
     internal void AddNew(long raw, long encoded)
     {
@@ -67,7 +84,7 @@ public sealed class BackupStats
     public BackupProgress Snapshot(string phase) => new(
         phase, BytesRead, EstimatedTotal, BytesNew, BytesReused, BytesUploaded,
         ChunksNew, ChunksReused, Files + Volatile.Read(ref _filesPending), Directories, Skipped, Warnings, CurrentPath,
-        FilesUnchanged + Volatile.Read(ref _filesPending), BytesUnchanged + Volatile.Read(ref _bytesPending));
+        FilesUnchanged + Volatile.Read(ref _filesPending), BytesUnchanged + Volatile.Read(ref _bytesPending), TimeFraction);
 }
 
 /// <summary>Immutable progress report.</summary>
@@ -86,8 +103,9 @@ public sealed record BackupProgress(
     long Warnings,
     string? CurrentPath,
     long FilesUnchanged = 0,
-    long BytesUnchanged = 0)
+    long BytesUnchanged = 0,
+    double? TimeFraction = null)
 {
     /// <summary>0..1, or null when there is no estimate (first backup).</summary>
-    public double? Fraction => EstimatedTotal > 0 ? Math.Clamp((double)(BytesRead + BytesUnchanged) / EstimatedTotal, 0, 0.99) : null;
+    public double? Fraction => TimeFraction is { } t ? Math.Clamp(t, 0, 0.99) : EstimatedTotal > 0 ? Math.Clamp((double)(BytesRead + BytesUnchanged) / EstimatedTotal, 0, 0.99) : null;
 }

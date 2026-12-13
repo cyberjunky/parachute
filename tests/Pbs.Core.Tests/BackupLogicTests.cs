@@ -7,6 +7,8 @@ namespace Pbs.Core.Tests;
 [TestClass]
 public sealed class BackupLogicTests
 {
+    public TestContext TestContext { get; set; } = null!;
+
     [TestMethod]
     public void ExcludeFilter_NameAndPathPatterns()
     {
@@ -226,6 +228,54 @@ public sealed class BackupLogicTests
             Assert.IsFalse(File.GetAttributes(handle).HasFlag(FileAttributes.Directory));
         }
         finally { File.Delete(path); }
+    }
+
+    private sealed class TestSession(Stream s) : Pbs.Core.Protocol.PbsSession(s)
+    {
+        public async Task GetAsync(CancellationToken ct)
+        {
+            using var response = await SendAsync(new HttpRequestMessage(HttpMethod.Get, "x"), ct);
+        }
+    }
+
+    [TestMethod]
+    public async Task LostConnection_SaysHowItEnded()
+    {
+        var ct = TestContext.CancellationToken;
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new System.Net.Sockets.TcpClient();
+        await client.ConnectAsync((System.Net.IPEndPoint)listener.LocalEndpoint, ct);
+        using var server = await listener.AcceptTcpClientAsync(ct);
+        await using var session = new TestSession(client.GetStream());
+
+        var request = session.GetAsync(ct);
+        _ = await server.GetStream().ReadAsync(new byte[4096], ct);
+        server.Client.Shutdown(System.Net.Sockets.SocketShutdown.Send);   // the server ends the session
+
+        foreach (var task in new[] { request, session.GetAsync(ct) })     // the open request and the next one
+        {
+            var ex = await Assert.ThrowsExactlyAsync<HttpRequestException>(() => task);
+            Assert.Contains("the server closed the connection at", ex.Message);
+            Assert.IsTrue(Pbs.Core.Protocol.ConnectionFailure.IsTemporary(ex));
+        }
+    }
+
+    [TestMethod]
+    public void VerificationProgress_FollowsTheExpectedTime()
+    {
+        static double? At(double? time) => new BackupProgress("x", 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, TimeFraction: time).Fraction;
+        Assert.IsNull(At(null));          // no earlier verification: no percentage
+        Assert.AreEqual(0.4, At(0.4));
+        Assert.AreEqual(0.99, At(1.7));   // slower than last time
+    }
+
+    [TestMethod]
+    public void GroupLock_IsRecognized()
+    {
+        static bool Locked(string m) => Pbs.Core.Protocol.ConnectionFailure.IsLocked(new Pbs.Core.Protocol.PbsException(400, m));
+        Assert.IsTrue(Locked("HTTP 400 Bad Request (unable to acquire backup group lock \"/run/x\" while creating locked backup group \"/mnt/y\")"));
+        Assert.IsFalse(Locked("HTTP 400 Bad Request (backup is blocked)"));
     }
 
     [TestMethod]

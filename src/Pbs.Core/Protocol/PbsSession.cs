@@ -16,12 +16,13 @@ namespace Pbs.Core.Protocol;
 public abstract class PbsSession : IAsyncDisposable
 {
     private readonly HttpClient _http;
+    private readonly MonitoredStream _connection;
     private Stream? _upgraded;
     private int _connectCalls;
 
     protected PbsSession(Stream upgraded)
     {
-        _upgraded = upgraded;
+        _upgraded = _connection = new MonitoredStream(upgraded);
         var handler = new SocketsHttpHandler
         {
             ConnectCallback = (_, _) =>
@@ -157,7 +158,15 @@ public abstract class PbsSession : IAsyncDisposable
         // DefaultRequestVersion only applies to HttpClient's helpers; hand-built messages default to HTTP/1.1.
         request.Version = HttpVersion.Version20;
         request.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
-        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        HttpResponseMessage response;
+        try
+        {
+            response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        }
+        catch (HttpRequestException ex) when (_connection.EndReason is { } reason)
+        {
+            throw new HttpRequestException($"The connection to the backup server was lost: {reason}", ex);
+        }
         try
         {
             await PbsApiClient.EnsureSuccessAsync(response, ct);

@@ -9,10 +9,12 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 - *Skip unchanged files* never took effect: every run read all files again, with the warning "The previous snapshot cannot be used to skip unchanged files: Authentication failed". The API token was not the problem; the app did not request the previous snapshot's index in the right session. Existing snapshots are used as they are.
 - Checking whether a file changed no longer opens it for reading. That made antivirus software scan every unchanged file, which took far longer than the check itself.
 - Progress keeps counting during a long series of unchanged files instead of appearing to hang.
-- A backup no longer fails for good when the connection drops (Wi-Fi, standby) or is not ready yet just after the PC wakes up (a VPN that is still connecting, for example). The job waits until the server can be reached and tries again, up to 5 attempts. Wrong credentials and other errors that waiting cannot solve still fail at once.
+- A backup no longer fails for good when the connection drops (Wi-Fi, standby) or is not ready yet just after the PC wakes up (a VPN that is still connecting, for example). The job waits until the server can be reached and tries again, up to 5 attempts. Wrong credentials and other errors that waiting cannot solve still fail at once. Waiting for the server to release an earlier session that was cut off does not use up an attempt.
 
 ### Changed
 
+- When the connection is lost, the log says how: closed by the server, a network error, or a server that stopped answering, with the time of the last data received.
+- After the upload, the status reads "Backup saved, server is verifying" instead of staying at 99% with the name of the last file. The percentage is an estimate from the speed of the previous verification, so it appears from the second one on; the server does not report one.
 - While a backup runs, Parachute asks Windows not to go to standby by itself. Closing the lid still does, and on battery Windows may ignore the request; the job then tries again after the PC wakes up.
 
 ## [1.1.2] - 2026-12-06

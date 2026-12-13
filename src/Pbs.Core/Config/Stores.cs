@@ -191,6 +191,8 @@ public sealed class JobState
     public DateTime? LastSuccess { get; set; }
     /// <summary>The scheduled slot most recently handled (run or deliberately skipped).</summary>
     public DateTime? LastScheduledSlot { get; set; }
+    /// <summary>Speed of the last verification in bytes per second; estimates the progress of the next one.</summary>
+    public double? VerifyRate { get; set; }
 }
 
 public static class StateStore

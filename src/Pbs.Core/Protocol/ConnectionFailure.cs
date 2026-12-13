@@ -18,15 +18,22 @@ public static class ConnectionFailure
                 case System.Security.Authentication.AuthenticationException:
                     return false;
                 case PbsException pbs:
-                    return pbs.StatusCode is 502 or 503 or 504
-                        || (pbs.Message.Contains("lock", StringComparison.OrdinalIgnoreCase)
-                            && pbs.Message.Contains("acquire", StringComparison.OrdinalIgnoreCase));
+                    return pbs.StatusCode is 502 or 503 or 504 || IsLocked(pbs);
                 case SocketException or HttpRequestException or HttpIOException:
                     return true;
             }
         }
         return false;
     }
+
+    /// <summary>
+    /// True when the server refuses a new backup because another session still uses the backup group,
+    /// usually one that was cut off and that the server has not noticed yet.
+    /// </summary>
+    public static bool IsLocked(Exception ex) =>
+        ex is PbsException { Message: var message }
+        && message.Contains("unable to acquire", StringComparison.OrdinalIgnoreCase)
+        && message.Contains("lock", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>True when the server's port accepts a connection within a few seconds.</summary>
     public static async Task<bool> IsReachableAsync(PbsEndpoint ep, CancellationToken ct)

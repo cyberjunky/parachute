@@ -30,7 +30,8 @@ public sealed record BackupRequest(
     int UploadConcurrency = 6,
     bool ReuseUnchangedFiles = true,
     bool VerifyAfterBackup = false,
-    UploadThrottle? Throttle = null);
+    UploadThrottle? Throttle = null,
+    double? VerifyRate = null);   // bytes/s of the previous verification, to estimate the progress of the next
 
 public enum RunOutcome { Success, Warning, Failed, Cancelled }
 
@@ -41,7 +42,9 @@ public sealed record BackupResult(
     long? SnapshotTime,
     BackupProgress Final,
     string? Error,
-    bool CanRetry = false);
+    bool CanRetry = false,
+    bool GroupLocked = false,
+    double? VerifyRate = null);
 
 /// <summary>
 /// Writes one snapshot as a split pxar archive, the format of proxmox-backup-client's "metadata"
@@ -145,6 +148,7 @@ public static class BackupEngine
             var walker = new ArchiveWalker(metadata, payload, previous, filter, map, stats, log, ct);
             await Task.Factory.StartNew(() => walker.Run(tree), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
+            stats.CurrentPath = null;
             Phase("Finishing upload");
             // Same order as proxmox-backup-client: payload archive first.
             var files = new List<ManifestFile> { await payload.CloseAsync(), await metadata.CloseAsync() };
@@ -157,10 +161,17 @@ public static class BackupEngine
                 log.Info($"{stats.FilesUnchanged:N0} unchanged files ({Format.Bytes(stats.BytesUnchanged)}) were not read again; " +
                          $"{stats.Files - stats.FilesUnchanged:N0} files read");
 
+            // The upload is done: no percentage from here on, the server does not report any.
+            stats.EstimatedTotal = 0;
+            double? verifyRate = null;
+            long snapshotSize = files.Sum(f => (long)f.Size);
             if (request.VerifyAfterBackup)
             {
-                Phase("Verifying snapshot");
-                await VerifyAsync(request, session.BackupTime, log, stats, ct);
+                Phase("Backup saved, server is verifying");
+                if (request.VerifyRate is > 0 and var rate) stats.EstimateByTime(TimeSpan.FromSeconds(snapshotSize / rate));
+                if (await VerifyAsync(request, session.BackupTime, log, stats, ct) is { TotalSeconds: > 0 } took)
+                    verifyRate = snapshotSize / took.TotalSeconds;
+                stats.EstimateByTime(null);
             }
 
             if (request.Retention is { IsEmpty: false } retention)
@@ -170,12 +181,20 @@ public static class BackupEngine
             }
 
             var outcome = stats.Warnings > 0 ? RunOutcome.Warning : RunOutcome.Success;
-            return new BackupResult(outcome, started, DateTimeOffset.Now, snapshotTime, stats.Snapshot("Completed"), null);
+            return new BackupResult(outcome, started, DateTimeOffset.Now, snapshotTime, stats.Snapshot("Completed"), null,
+                VerifyRate: verifyRate);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             log.Warning("Backup cancelled; the server discards the unfinished snapshot");
             return new BackupResult(RunOutcome.Cancelled, started, DateTimeOffset.Now, null, stats.Snapshot("Cancelled"), "Cancelled");
+        }
+        catch (Exception ex) when (ConnectionFailure.IsLocked(ex))
+        {
+            // Not an error yet: the caller waits for the lock to be released.
+            log.Debug(ex.Message);
+            return new BackupResult(RunOutcome.Failed, started, DateTimeOffset.Now, null, stats.Snapshot("Failed"),
+                "The backup group is in use by another session on the server", CanRetry: true, GroupLocked: true);
         }
         catch (Exception ex)
         {
@@ -193,9 +212,9 @@ public static class BackupEngine
 
     /// <summary>
     /// Runs the server's verification of the new snapshot (every chunk is read back and checked) and
-    /// waits for it. The result also shows in the PBS web interface.
+    /// waits for it. The result also shows in the PBS web interface. Returns the time it took when it passed.
     /// </summary>
-    private static async Task VerifyAsync(BackupRequest request, long backupTime, IJobLog log, BackupStats stats, CancellationToken ct)
+    private static async Task<TimeSpan?> VerifyAsync(BackupRequest request, long backupTime, IJobLog log, BackupStats stats, CancellationToken ct)
     {
         try
         {
@@ -222,7 +241,7 @@ public static class BackupEngine
             if (status.Exitstatus == "OK")
             {
                 log.Info($"Verification passed in {Format.Duration(watch.Elapsed)}");
-                return;
+                return watch.Elapsed;
             }
             log.Warning($"Verification failed: {status.Exitstatus ?? "unknown result"}");
             stats.AddWarning();
@@ -238,6 +257,7 @@ public static class BackupEngine
             log.Warning($"Verification could not be run: {ex.Message}");
             stats.AddWarning();
         }
+        return null;
     }
 
     private static async Task PruneAsync(BackupRequest request, RetentionPolicy r, IJobLog log, BackupStats stats, CancellationToken ct)

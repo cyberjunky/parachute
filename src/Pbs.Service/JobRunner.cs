@@ -103,21 +103,39 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
                 var endpoint = SecretStore.Endpoint(config, job);
                 var request = new BackupRequest(endpoint, job.BackupId, job.Sources, job.Excludes,
                     job.UseVss, job.UseDefaultExcludes, job.Retention, Math.Clamp(config.Settings.UploadConcurrency, 1, 32),
-                    job.ReuseUnchangedFiles, job.VerifyAfterBackup, UploadThrottle.FromMegabits(config.Settings.UploadLimitMbps));
+                    job.ReuseUnchangedFiles, job.VerifyAfterBackup, UploadThrottle.FromMegabits(config.Settings.UploadLimitMbps),
+                    StateStore.Load().GetValueOrDefault(job.Id)?.VerifyRate);
                 void Publish(BackupProgress p)
                 {
                     lock (_lock)
                         if (_active?.JobId == job.Id) _active = _active with { Progress = p, LastMessage = lastMessage };
                 }
 
-                for (int attempt = 1; ; attempt++)
+                int attempt = 1, lockedTries = 0;
+                while (true)
                 {
                     // Not held while waiting for the server, so the PC can go to standby then.
                     using (new KeepAwake($"Backup job '{job.Name}' is running"))
                         result = await BackupEngine.RunAsync(request, log, Publish, cts.Token);
-                    if (!result.CanRetry || attempt == MaxAttempts) break;
+                    if (!result.CanRetry) break;
 
-                    log.Info($"The connection failed; trying again when the backup server can be reached (attempt {attempt + 1} of {MaxAttempts})");
+                    if (result.GroupLocked)
+                    {
+                        // Does not count as an attempt: the server only needs time to notice that a session was cut off.
+                        if (++lockedTries > MaxLockedTries)
+                        {
+                            log.Error($"Backup failed: {result.Error}. Waited {MaxLockedTries} minutes for it to end");
+                            break;
+                        }
+                        if (lockedTries == 1) log.Info("The server still has an earlier session of this backup open; waiting until it ends");
+                        Publish(stats with { Phase = "Waiting for an earlier session to end on the server" });
+                        await Task.Delay(TimeSpan.FromMinutes(1), cts.Token);
+                        continue;
+                    }
+
+                    if (attempt == MaxAttempts) break;
+                    attempt++;
+                    log.Info($"The connection failed; trying again when the backup server can be reached (attempt {attempt} of {MaxAttempts})");
                     Publish(stats with { Phase = "Waiting for the backup server" });
                     if (!await WaitForServerAsync(endpoint, cts.Token))
                     {
@@ -129,7 +147,7 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
             }
             catch (OperationCanceledException) when (cts.IsCancellationRequested)
             {
-                log.Warning("Backup cancelled while waiting for the backup server");
+                log.Warning("Backup cancelled while waiting to try again");
                 result = new BackupResult(RunOutcome.Cancelled, started, DateTimeOffset.Now, null, stats, "Cancelled");
             }
             catch (Exception ex)
@@ -147,6 +165,7 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
             s.LastFinished = result.Finished.LocalDateTime;
             s.LastOutcome = result.Outcome;
             s.LastError = result.Error;
+            if (result.VerifyRate is { } rate) s.VerifyRate = rate;
             if (result.SnapshotTime is { } t) s.LastSnapshotTime = t;
             if (result.Outcome is RunOutcome.Success or RunOutcome.Warning) s.LastSuccess = result.Finished.LocalDateTime;
         });
@@ -180,6 +199,7 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
     }
 
     private const int MaxAttempts = 5;
+    private const int MaxLockedTries = 60;   // one per minute
 
     /// <summary>
     /// Waits until the server accepts connections, or returns false after about an hour. Counted in
