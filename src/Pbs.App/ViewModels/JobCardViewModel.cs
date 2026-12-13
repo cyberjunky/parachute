@@ -84,7 +84,7 @@ public sealed partial class ActiveRunViewModel : ObservableObject
         var elapsed = DateTime.Now - run.Started;
         JobId = run.JobId;
         Title = $"Backing up “{run.JobName}”";
-        Phase = p.Fraction is { } f ? $"{p.Phase} · about {f:P0}" : p.Phase;
+        Phase = p.Fraction is { } f ? $"{p.Phase} · " + (p.TimeFraction is null ? $"about {f:P0}" : $"{f:P0} (estimate)") : p.Phase;
         IsIndeterminate = p.Fraction is null;
         Percent = (p.Fraction ?? 0) * 100;
         Stats = $"{Format.Bytes(p.BytesRead)} read ({Format.Rate(p.BytesRead, elapsed)})  ·  {Format.Bytes(p.BytesUploaded)} uploaded  ·  " +

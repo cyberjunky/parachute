@@ -236,7 +236,7 @@ public partial class App : Application
             ServiceState.NotInstalled => "Parachute – service not installed",
             ServiceState.Stopped => "Parachute – service stopped",
             _ when Monitor.Status?.Active is { } run => run.Progress.Fraction is { } f
-                ? $"Backing up {run.JobName} – {f:P0}"
+                ? run.Progress.TimeFraction is null ? $"Backing up {run.JobName} – {f:P0}" : $"Verifying {run.JobName} – {f:P0} (estimate)"
                 : $"Backing up {run.JobName} – {Format.Bytes(run.Progress.BytesRead)}",
             _ => "Parachute – idle",
         };

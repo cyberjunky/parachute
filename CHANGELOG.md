@@ -14,7 +14,7 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 ### Changed
 
 - When the connection is lost, the log says how: closed by the server, a network error, or a server that stopped answering, with the time of the last data received.
-- After the upload, the status reads "Backup saved, server is verifying" instead of staying at 99% with the name of the last file. The percentage is an estimate from the speed of the previous verification, so it appears from the second one on; the server does not report one.
+- After the upload, the status reads "Backup saved, server is verifying" instead of staying at 99% with the name of the last file. The percentage is marked as an estimate: it follows from the speed of the previous verification, so it appears from the second one on; the server does not report one.
 - While a backup runs, Parachute asks Windows not to go to standby by itself. Closing the lid still does, and on battery Windows may ignore the request; the job then tries again after the PC wakes up.
 
 ## [1.1.2] - 2026-12-06
