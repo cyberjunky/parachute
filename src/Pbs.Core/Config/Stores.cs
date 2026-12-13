@@ -193,7 +193,7 @@ public sealed class JobState
     public DateTime? LastScheduledSlot { get; set; }
     /// <summary>Speed of the last verification in bytes per second; estimates the progress of the next one.</summary>
     public double? VerifyRate { get; set; }
-    /// <summary>Free space on the server as of the last run; null when the server did not tell.</summary>
+    /// <summary>Free space on the server as of the last check; null when the server did not tell.</summary>
     public StorageSpace? Storage { get; set; }
 }
 

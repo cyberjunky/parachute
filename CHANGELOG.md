@@ -7,6 +7,7 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 ### Added
 
 - Free space on the backup server: the log and the job on *Home* show it, and *Home* and a notification warn when less than 10% is left or when the server expects its storage to be full within two weeks.
+- The service reads the free space when it starts and every hour, so it shows without running a backup first.
 - The free space is checked every 30 seconds during the upload. The backup stops when less than 1% (at most 1 GB) is left, instead of filling the server's disk completely.
 
 ### Changed

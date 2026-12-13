@@ -50,7 +50,7 @@ public sealed partial class HomePage : Page
         }
         Active.Update(status?.Active);
 
-        // Storage as of the last run; jobs on the same datastore share one line, the most recent.
+        // Storage as of the last check; jobs on the same datastore share one line, the most recent.
         var low = config.Jobs
             .Select(j => (Job: j, Space: status?.Jobs.FirstOrDefault(s => s.JobId == j.Id)?.State.Storage))
             .Where(x => x.Space is not null)
