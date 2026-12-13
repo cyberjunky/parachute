@@ -57,6 +57,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $install = "`n### Install`n`nRun this in PowerShell; do not double-click the ``.msix``:`n`n``````powershell`nirm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex`n``````"
+          [IO.File]::AppendAllText("$env:RUNNER_TEMP\notes.md", $install)
           $files = @(Get-ChildItem artifacts -Filter "Parachute-${{ steps.version.outputs.version }}-*.msix").FullName + (Resolve-Path artifacts/Parachute.cer).Path
           gh release create $env:GITHUB_REF_NAME $files --title "Parachute ${{ steps.version.outputs.version }}" --notes-file "$env:RUNNER_TEMP\notes.md"
 

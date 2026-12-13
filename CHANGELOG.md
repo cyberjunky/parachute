@@ -2,6 +2,12 @@
 
 All notable changes to Parachute are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- `install.ps1` installs or updates Parachute with one command. Double-clicking the `.msix` could get stuck at *Restart as administrator*.
+
 ## [1.1.3] - 2026-12-13
 
 ### Fixed

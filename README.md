@@ -64,6 +64,18 @@ Do these steps once in the PBS web interface.
 
 Parachute is installed as an MSIX package. The package holds the app **and** the backup service: Windows installs, starts and removes the service together with the app, and Parachute shows up in *Start* and *Settings → Apps* like any other app.
 
+Open PowerShell and run:
+
+```powershell
+irm https://raw.githubusercontent.com/cyberjunky/parachute/main/install.ps1 | iex
+```
+
+[install.ps1](install.ps1) asks for administrator rights, downloads the latest release for your computer (x64 or ARM64), checks its signature, trusts the certificate and installs the package. Run it from an account that is an administrator: Windows installs the app for the account that confirms the prompt.
+
+**Do not double-click the `.msix`.** It contains a Windows service, and the Windows installer window may get stuck at *Restart as administrator*.
+
+### By hand
+
 The package is signed with a self-signed certificate, so each computer must trust that certificate once. From an **administrator** PowerShell, in the folder with `Parachute.cer` and the `.msix` (from the [releases](https://github.com/cyberjunky/parachute/releases), or [build it yourself](#building-from-source)):
 
 ```powershell
@@ -75,7 +87,7 @@ Trusting the certificate allows only packages signed with its key; see [SECURITY
 
 Then start **Parachute** from the Start menu and accept the administrator (UAC) prompt.
 
-**Updating:** install a newer package the same way. Windows stops the service and the app, replaces the files and starts the service again; a backup that is running is cancelled. Jobs, servers and history are kept in `%ProgramData%\Parachute`.
+**Updating:** run the same command again, or install a newer package by hand. Windows stops the service and the app, replaces the files and starts the service again; a backup that is running is cancelled. Jobs, servers and history are kept in `%ProgramData%\Parachute`.
 
 ## Configuration
 
