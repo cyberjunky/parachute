@@ -102,8 +102,18 @@ public static class RestoreEngine
     /// Restores entries. With <paramref name="targetFolder"/> null, items go back to their original
     /// location (archive path /C/Users/... → C:\Users\...). Otherwise each item is placed inside the target folder.
     /// </summary>
-    public static async Task<RestoreResult> RunAsync(
+    public static Task<RestoreResult> RunAsync(
         SnapshotBrowser browser,
+        IReadOnlyList<RestoreItem> items,
+        string? targetFolder,
+        OverwriteMode overwrite,
+        IJobLog log,
+        Action<RestoreProgress>? onProgress,
+        CancellationToken ct) => RunAsync(browser.GetReaderAsync, items, targetFolder, overwrite, log, onProgress, ct);
+
+    /// <summary>The restore itself, with the archives from any source (tests use one in memory).</summary>
+    internal static async Task<RestoreResult> RunAsync(
+        Func<string, CancellationToken, Task<PxarReader>> getReader,
         IReadOnlyList<RestoreItem> items,
         string? targetFolder,
         OverwriteMode overwrite,
@@ -123,7 +133,7 @@ public static class RestoreEngine
             var plan = new List<(PxarReader Reader, PxarEntry Entry, string Destination)>();
             foreach (var item in items)
             {
-                var reader = await browser.GetReaderAsync(item.Archive, ct);
+                var reader = await getReader(item.Archive, ct);
                 string dest = targetFolder is null
                     ? OriginalLocation(item.Entry.Path) ?? throw new InvalidOperationException(
                         $"'{item.Entry.Path}' has no original Windows location; choose a target folder.")
@@ -137,7 +147,9 @@ public static class RestoreEngine
             {
                 if (!finalRoots.TryGetValue(root, out var final))
                 {
-                    using var handle = Win32.OpenForBackup(root);
+                    // A new target folder does not exist yet when only files are restored into it.
+                    Directory.CreateDirectory(root);
+                    using var handle = Win32.OpenForAttributes(root);
                     finalRoots[root] = final = Win32.FinalPath(handle);
                 }
                 return final;

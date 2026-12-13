@@ -87,6 +87,40 @@ public sealed class PxarTests
     }
 
     [TestMethod]
+    [DataRow("/C/Users/a.txt", @"a.txt")]        // one file into a folder that does not exist yet
+    [DataRow("/C/Users", @"Users\a.txt")]        // a whole folder
+    public async Task Restore_IntoANewFolder(string selected, string expectedFile)
+    {
+        var reader = new PxarReader(new MemoryReader(BuildArchive(new() { ["a.txt"] = Encoding.UTF8.GetBytes("hello"), ["zero.bin"] = [] })));
+        string parent = Path.Combine(Path.GetTempPath(), "pbs-restore-" + Guid.NewGuid().ToString("N")[..8]);
+        string target = Path.Combine(parent, "Restored here");
+        try
+        {
+            var messages = new List<string>();
+            var log = new Pbs.Core.Logging.DelegateJobLog((_, m) => messages.Add(m));
+            var item = new RestoreItem("x", (await reader.LookupAsync(selected))!);
+            for (int run = 0; run < 2; run++)   // the second one overwrites
+            {
+                var result = await RestoreEngine.RunAsync((_, _) => Task.FromResult(reader), [item], target, OverwriteMode.Overwrite, log, null, CancellationToken.None);
+                Assert.AreEqual(Pbs.Core.Backup.RunOutcome.Success, result.Outcome, string.Join("; ", messages));
+                string file = Path.Combine(target, expectedFile);
+                Assert.AreEqual("hello", System.IO.File.ReadAllText(file));
+                Assert.AreEqual(new DateTime(2024, 5, 2, 8, 30, 15, 123, DateTimeKind.Utc), System.IO.File.GetLastWriteTimeUtc(file));
+            }
+            Assert.IsEmpty(Directory.GetFiles(parent, "~pbs-restore-*", SearchOption.AllDirectories));
+        }
+        finally { if (Directory.Exists(parent)) Directory.Delete(parent, true); }
+    }
+
+    [TestMethod]
+    public void FinalPath_HasNoPrefix()
+    {
+        string folder = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
+        using var handle = Pbs.Core.Native.Win32.OpenForAttributes(folder);
+        Assert.IsFalse(Pbs.Core.Native.Win32.FinalPath(handle).StartsWith(@"\\?\", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
     public void GoodbyeTree_IsSearchable()
     {
         var rnd = new Random(5);

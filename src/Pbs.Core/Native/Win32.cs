@@ -93,7 +93,7 @@ public static unsafe partial class Win32
         if (hr.Failed && hr.Value != RPC_E_TOO_LATE) Marshal.ThrowExceptionForHR(hr.Value);
     }
 
-    /// <summary>The path a handle really refers to, after links (C:\..., or \server\share\... for UNC).</summary>
+    /// <summary>The path a handle really refers to, after links (C:\..., or \\server\share\... for UNC).</summary>
     public static string FinalPath(SafeFileHandle handle)
     {
         char[] buffer = new char[512];
@@ -105,8 +105,8 @@ public static unsafe partial class Win32
             if (n < buffer.Length)
             {
                 string path = new(buffer, 0, (int)n);
-                if (path.StartsWith(@"\?\UNC\")) return @"\\" + path[8..];
-                return path.StartsWith(@"\?\") ? path[4..] : path;
+                if (path.StartsWith(@"\\?\UNC\")) return @"\\" + path[8..];
+                return path.StartsWith(@"\\?\") ? path[4..] : path;
             }
             buffer = new char[n];
         }
