@@ -142,6 +142,10 @@ public sealed class PbsApiClient : IDisposable
         if (owner.Success)
             return OwnerMismatchMessage(owner.Groups["auth"].Value, owner.Groups["owner"].Value);
 
+        // The reader protocol also answers 401 for a chunk outside the downloaded indexes; the token is fine then.
+        if (status == 401 && detail.StartsWith("download chunk", StringComparison.Ordinal))
+            return $"The server refused a chunk of the snapshot ({detail})";
+
         string prefix = status switch
         {
             401 => "Authentication failed: check the API token ID and secret",

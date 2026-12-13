@@ -40,7 +40,8 @@ public sealed record BackupResult(
     DateTimeOffset Finished,
     long? SnapshotTime,
     BackupProgress Final,
-    string? Error);
+    string? Error,
+    bool CanRetry = false);
 
 /// <summary>
 /// Writes one snapshot as a split pxar archive, the format of proxmox-backup-client's "metadata"
@@ -103,7 +104,7 @@ public static class BackupEngine
             {
                 stats.EstimatedTotal = prevPayload.Size;
                 if (request.ReuseUnchangedFiles)
-                    previous = await PreviousArchive.OpenAsync(request.Endpoint, session, request.BackupId, prevMetadata, prevPayload, log, ct);
+                    previous = await PreviousArchive.OpenAsync(request.Endpoint, session, request.BackupId, prevPayload, log, ct);
                 if (previous is null)
                     log.Info("Reading all files (unchanged data is still not uploaded again)");
             }
@@ -180,7 +181,8 @@ public static class BackupEngine
         {
             log.Error($"Backup failed: {ex.Message}");
             log.Debug(ex.ToString());
-            return new BackupResult(RunOutcome.Failed, started, DateTimeOffset.Now, null, stats.Snapshot("Failed"), ex.Message);
+            return new BackupResult(RunOutcome.Failed, started, DateTimeOffset.Now, null, stats.Snapshot("Failed"), ex.Message,
+                ConnectionFailure.IsTemporary(ex));
         }
         finally
         {
@@ -279,13 +281,16 @@ internal sealed class PreviousArchive : IAsyncDisposable
 
     /// <summary>Opens the previous snapshot, or returns null (with a log line) when it cannot be used.</summary>
     public static async Task<PreviousArchive?> OpenAsync(PbsEndpoint ep, BackupWriterSession writer, string backupId,
-        DynamicIndex metadataIndex, DynamicIndex payloadIndex, IJobLog log, CancellationToken ct)
+        DynamicIndex payloadIndex, IJobLog log, CancellationToken ct)
     {
         BackupReaderSession? session = null;
         try
         {
             if (await writer.PreviousBackupTimeAsync(ct) is not { } time) return null;
             session = await BackupReaderSession.OpenAsync(ep, BackupType.Host, backupId, time, ct);
+            // The server only hands out chunks of an index that was downloaded in this same (reader) session;
+            // the copy the writer session downloaded does not count.
+            var metadataIndex = await session.DownloadDynamicIndexAsync(BackupEngine.MetadataArchiveName, ct);
             var reader = new PxarReader(new RemoteArchive(session, metadataIndex, cacheChunks: 64, readAhead: 4));
             var root = await reader.GetRootAsync(ct);
             log.Info($"Comparing with the previous snapshot of {DateTimeOffset.FromUnixTimeSeconds(time).LocalDateTime:g}: " +

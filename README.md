@@ -109,7 +109,7 @@ Go to **Backup jobs → New job**.
 | **Volume Shadow Copy** | Leave it on. If a shadow copy cannot be created, the job logs a warning and backs up the live files instead. |
 | **Skip unchanged files** | Leave it on. Unchanged files are not read again, so a repeat backup of a large drive takes minutes instead of hours. The first backup, and the first after an update from an earlier version of this client, still reads everything. Turn it off to read every file on each run; unchanged data is still not uploaded twice. |
 | **Verify the snapshot after each backup** | The server reads back and checks every chunk of the new snapshot and marks it *ok* or *failed* in its web interface. A failure turns the run into *completed with warnings* and the log shows the server's messages. It costs server disk load for large backups; a verify job on the server (*Datastore → Verify Jobs*) is the alternative. |
-| **Schedule** | *Daily or weekly* at one or more times, *Every few hours*, or *Only manually*. *Run a missed backup* catches up after the PC was off. |
+| **Schedule** | *Daily or weekly* at one or more times, *Every few hours*, or *Only manually*. *Run a missed backup* catches up after the PC was off. If the connection fails, the job waits for the server and tries again, up to 5 attempts. |
 | **Keep snapshots** | Off: the server's own prune jobs clean up. On: after each backup, the job prunes its own group with the counts you enter (latest/hourly/daily/weekly/monthly/yearly). |
 
 **Exclusion patterns**

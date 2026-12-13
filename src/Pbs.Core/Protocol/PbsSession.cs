@@ -68,7 +68,11 @@ public abstract class PbsSession : IAsyncDisposable
             using (var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
                 connectTimeout.CancelAfter(TimeSpan.FromSeconds(20));
-                await socket.ConnectAsync(ep.Host, ep.Port, connectTimeout.Token);
+                try { await socket.ConnectAsync(ep.Host, ep.Port, connectTimeout.Token); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    throw new SocketException((int)SocketError.TimedOut);
+                }
             }
             socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
 
@@ -114,7 +118,8 @@ public abstract class PbsSession : IAsyncDisposable
         while (true)
         {
             int n = await s.ReadAsync(one, ct);
-            if (n == 0) throw new IOException("The backup server closed the connection during the protocol upgrade.");
+            if (n == 0) throw new IOException("The backup server closed the connection during the protocol upgrade.",
+                new SocketException((int)SocketError.ConnectionReset));
             buf.Add(one[0]);
             int c = buf.Count;
             if (c >= 4 && buf[c - 4] == '\r' && buf[c - 3] == '\n' && buf[c - 2] == '\r' && buf[c - 1] == '\n') break;

@@ -3,6 +3,8 @@ using Pbs.Core.Backup;
 using Pbs.Core.Config;
 using Pbs.Core.Ipc;
 using Pbs.Core.Logging;
+using Pbs.Core.Native;
+using Pbs.Core.Protocol;
 using CoreLogLevel = Pbs.Core.Logging.LogLevel;
 
 namespace Pbs.Service;
@@ -102,11 +104,33 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
                 var request = new BackupRequest(endpoint, job.BackupId, job.Sources, job.Excludes,
                     job.UseVss, job.UseDefaultExcludes, job.Retention, Math.Clamp(config.Settings.UploadConcurrency, 1, 32),
                     job.ReuseUnchangedFiles, job.VerifyAfterBackup, UploadThrottle.FromMegabits(config.Settings.UploadLimitMbps));
-                result = await BackupEngine.RunAsync(request, log, p =>
+                void Publish(BackupProgress p)
                 {
                     lock (_lock)
                         if (_active?.JobId == job.Id) _active = _active with { Progress = p, LastMessage = lastMessage };
-                }, cts.Token);
+                }
+
+                for (int attempt = 1; ; attempt++)
+                {
+                    // Not held while waiting for the server, so the PC can go to standby then.
+                    using (new KeepAwake($"Backup job '{job.Name}' is running"))
+                        result = await BackupEngine.RunAsync(request, log, Publish, cts.Token);
+                    if (!result.CanRetry || attempt == MaxAttempts) break;
+
+                    log.Info($"The connection failed; trying again when the backup server can be reached (attempt {attempt + 1} of {MaxAttempts})");
+                    Publish(stats with { Phase = "Waiting for the backup server" });
+                    if (!await WaitForServerAsync(endpoint, cts.Token))
+                    {
+                        log.Warning("The backup server could not be reached for an hour; giving up until the next scheduled run");
+                        break;
+                    }
+                }
+                result = result with { Started = started };
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                log.Warning("Backup cancelled while waiting for the backup server");
+                result = new BackupResult(RunOutcome.Cancelled, started, DateTimeOffset.Now, null, stats, "Cancelled");
             }
             catch (Exception ex)
             {
@@ -153,6 +177,22 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
             _active = null;
             _activeCts = null;
         }
+    }
+
+    private const int MaxAttempts = 5;
+
+    /// <summary>
+    /// Waits until the server accepts connections, or returns false after about an hour. Counted in
+    /// tries, not clock time, so hours in standby do not use up the wait.
+    /// </summary>
+    private static async Task<bool> WaitForServerAsync(PbsEndpoint endpoint, CancellationToken ct)
+    {
+        for (int i = 0; i < 120; i++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+            if (await ConnectionFailure.IsReachableAsync(endpoint, ct)) return true;
+        }
+        return false;
     }
 
     /// <summary>Removes runs and logs older than Settings → Keep run logs for (days).</summary>

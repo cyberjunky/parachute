@@ -2,6 +2,17 @@
 
 All notable changes to Parachute are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.3] - 2026-12-13
+
+### Fixed
+
+- *Skip unchanged files* never took effect: every run read all files again, with the warning "The previous snapshot cannot be used to skip unchanged files: Authentication failed". The API token was not the problem; the app did not request the previous snapshot's index in the right session. Existing snapshots are used as they are.
+- A backup no longer fails for good when the connection drops (Wi-Fi, standby) or is not ready yet just after the PC wakes up (a VPN that is still connecting, for example). The job waits until the server can be reached and tries again, up to 5 attempts. Wrong credentials and other errors that waiting cannot solve still fail at once.
+
+### Changed
+
+- While a backup runs, Parachute asks Windows not to go to standby by itself. Closing the lid still does, and on battery Windows may ignore the request; the job then tries again after the PC wakes up.
+
 ## [1.1.2] - 2026-12-06
 
 ### Added
@@ -46,5 +57,6 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 
 - First version in this repository: backup jobs with Volume Shadow Copy, scheduling, restore, the notification area icon and the MSIX package.
 
+[1.1.3]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.3
 [1.1.2]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.2
 [1.1.1]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.1

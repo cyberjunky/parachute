@@ -198,6 +198,26 @@ public sealed class BackupLogicTests
     }
 
     [TestMethod]
+    public void OnlyConnectionFailuresAreRetried()
+    {
+        static bool Retry(Exception ex) => Pbs.Core.Protocol.ConnectionFailure.IsTemporary(ex);
+        var refused = new System.Net.Sockets.SocketException(10013);
+        Assert.IsTrue(Retry(refused));
+        Assert.IsTrue(Retry(new IOException("Upload failed", new HttpRequestException("send", new IOException("lost")))));
+        Assert.IsTrue(Retry(new Pbs.Core.Protocol.PbsException(400, "unable to acquire lock on backup group")));
+        Assert.IsFalse(Retry(new Pbs.Core.Protocol.PbsException(401, "Authentication failed")));
+        Assert.IsFalse(Retry(new IOException("Cannot read C:\\data")));
+        Assert.IsFalse(Retry(new System.Security.Authentication.AuthenticationException("certificate", refused)));
+    }
+
+    [TestMethod]
+    public void KeepAwake_RequestIsAccepted()
+    {
+        using var awake = new Pbs.Core.Native.KeepAwake("Parachute test");
+        Assert.IsTrue(awake.IsActive);
+    }
+
+    [TestMethod]
     public void JobsShareAGroupOnlyWithTheSameData()
     {
         static JobConfig Job(string[] sources, RetentionPolicy? keep = null, params string[] excludes) =>
