@@ -22,6 +22,16 @@ It backs up files and folders to a PBS datastore and restores them again, with:
 - **Browsing and restore.** You can restore single files, folders or whole drives, to their original location or to another folder.
 - **Standard snapshots.** Snapshots can also be browsed in the PBS web interface.
 
+## Install
+
+Open PowerShell, paste this line and press Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/cyberjunky/parachute/main/install.ps1 | iex
+```
+
+It asks for administrator rights and installs or updates Parachute. Details are under [Installation](#installation).
+
 ## Screenshots
 
 ![Home: the backup service, a backup in progress and the next run of every job](docs/screenshots/home.png)
