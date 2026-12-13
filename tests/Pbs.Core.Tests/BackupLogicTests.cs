@@ -211,6 +211,24 @@ public sealed class BackupLogicTests
     }
 
     [TestMethod]
+    public void OpenForAttributes_ReadsSizeAndTimeEvenWhenLocked()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(path, new byte[1234]);
+            var time = new DateTime(2024, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(path, time);
+            using var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+            using var handle = Pbs.Core.Native.Win32.OpenForAttributes(path);
+            Assert.AreEqual(1234L, RandomAccess.GetLength(handle));
+            Assert.AreEqual(time, File.GetLastWriteTimeUtc(handle));
+            Assert.IsFalse(File.GetAttributes(handle).HasFlag(FileAttributes.Directory));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [TestMethod]
     public void KeepAwake_RequestIsAccepted()
     {
         using var awake = new Pbs.Core.Native.KeepAwake("Parachute test");

@@ -7,6 +7,7 @@ public sealed class BackupStats
     private long _chunksNew, _chunksReused;
     private long _files, _directories, _skipped, _warnings;
     private long _filesUnchanged, _bytesUnchanged;
+    private long _filesPending, _bytesPending;
 
     public long BytesRead => Volatile.Read(ref _bytesRead);
     public long BytesNew => Volatile.Read(ref _bytesNew);
@@ -44,13 +45,29 @@ public sealed class BackupStats
         Interlocked.Increment(ref _filesUnchanged);
         Interlocked.Add(ref _bytesUnchanged, size);
     }
+
+    /// <summary>
+    /// Unchanged files held back until it is known whether their chunks can be reused; only live
+    /// progress counts them, so it keeps moving during a long run of unchanged files.
+    /// </summary>
+    internal void AddPending(long size)
+    {
+        Interlocked.Increment(ref _filesPending);
+        Interlocked.Add(ref _bytesPending, size);
+    }
+    internal void ClearPending()
+    {
+        Volatile.Write(ref _filesPending, 0);
+        Volatile.Write(ref _bytesPending, 0);
+    }
     internal void AddDirectory() => Interlocked.Increment(ref _directories);
     internal void AddSkipped() => Interlocked.Increment(ref _skipped);
     internal void AddWarning() => Interlocked.Increment(ref _warnings);
 
     public BackupProgress Snapshot(string phase) => new(
         phase, BytesRead, EstimatedTotal, BytesNew, BytesReused, BytesUploaded,
-        ChunksNew, ChunksReused, Files, Directories, Skipped, Warnings, CurrentPath, FilesUnchanged, BytesUnchanged);
+        ChunksNew, ChunksReused, Files + Volatile.Read(ref _filesPending), Directories, Skipped, Warnings, CurrentPath,
+        FilesUnchanged + Volatile.Read(ref _filesPending), BytesUnchanged + Volatile.Read(ref _bytesPending));
 }
 
 /// <summary>Immutable progress report.</summary>

@@ -511,6 +511,20 @@ internal sealed class ArchiveWalker
     private void WriteFile(Entry file, string original, string source)
     {
         _ct.ThrowIfCancellationRequested();
+        _stats.CurrentPath = original;
+
+        // Compared without opening the file for reading: that would have antivirus software scan every unchanged file.
+        if (_previousDirs.Peek()?.ContainsKey(file.Name) == true)
+        {
+            var current = FromHandle(file, source);
+            var currentStat = PxarStat.FromWindows(false, current.Attributes, current.LastWriteUtc);
+            if (UnchangedInPrevious(file.Name, currentStat, (ulong)current.Length) is { } previous)
+            {
+                AddToRun(new PendingOp(PendingKind.File, file.Name, currentStat, (ulong)current.Length, previous.PayloadRecordOffset, original, source));
+                return;
+            }
+        }
+
         Microsoft.Win32.SafeHandles.SafeFileHandle handle;
         try
         {
@@ -528,16 +542,9 @@ internal sealed class ArchiveWalker
         {
             file = FromHandle(file, handle);
             var stat = PxarStat.FromWindows(false, file.Attributes, file.LastWriteUtc);
-            ulong size = (ulong)file.Length;
-
-            if (UnchangedInPrevious(file.Name, stat, size) is { } previous)
-            {
-                AddToRun(new PendingOp(PendingKind.File, file.Name, stat, size, previous.PayloadRecordOffset, original, source));
-                return;
-            }
 
             FlushRun();
-            EncodeFile(handle, file.Name, stat, size, original);
+            EncodeFile(handle, file.Name, stat, (ulong)file.Length, original);
         }
     }
 
@@ -566,6 +573,7 @@ internal sealed class ArchiveWalker
         _runLast = Math.Max(_runLast, last);
         _runEnd = end;
         _pending.Add(file);
+        _stats.AddPending((long)file.Size);
         if (_pending.Count >= MaxPendingOps) FlushRun();
     }
 
@@ -579,6 +587,7 @@ internal sealed class ArchiveWalker
         if (_pending.Count == 0) return;
         var ops = _pending;
         _pending = [];
+        _stats.ClearPending();   // counted below as unchanged or read
         var index = _previous!.Payload;
         long runStart = index.ChunkStart(_runFirst);
 
@@ -723,14 +732,14 @@ internal sealed class ArchiveWalker
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return e; }
     }
 
-    private static Entry FromHandle(Entry dir, string path)
+    private static Entry FromHandle(Entry e, string path)
     {
         try
         {
-            using var handle = Win32.OpenForBackup(path);
-            return FromHandle(dir, handle);
+            using var handle = Win32.OpenForAttributes(path);
+            return FromHandle(e, handle);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return dir; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return e; }
     }
 
     // Not FileSystemEnumerable: it lists nothing at the root of a shadow copy (see NativeDirectory).

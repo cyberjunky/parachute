@@ -7,6 +7,8 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 ### Fixed
 
 - *Skip unchanged files* never took effect: every run read all files again, with the warning "The previous snapshot cannot be used to skip unchanged files: Authentication failed". The API token was not the problem; the app did not request the previous snapshot's index in the right session. Existing snapshots are used as they are.
+- Checking whether a file changed no longer opens it for reading. That made antivirus software scan every unchanged file, which took far longer than the check itself.
+- Progress keeps counting during a long series of unchanged files instead of appearing to hang.
 - A backup no longer fails for good when the connection drops (Wi-Fi, standby) or is not ready yet just after the PC wakes up (a VPN that is still connecting, for example). The job waits until the server can be reached and tries again, up to 5 attempts. Wrong credentials and other errors that waiting cannot solve still fail at once.
 
 ### Changed

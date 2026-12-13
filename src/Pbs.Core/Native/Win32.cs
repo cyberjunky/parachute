@@ -43,11 +43,19 @@ public static unsafe partial class Win32
     /// Opens a file for sequential reading with FILE_FLAG_BACKUP_SEMANTICS and full sharing,
     /// so files open in other programs (and, with SeBackupPrivilege, ACL-protected files) can be read.
     /// </summary>
-    public static SafeFileHandle OpenForBackup(string path)
+    public static SafeFileHandle OpenForBackup(string path) => Open(path, 0x80000000u /* GENERIC_READ */);
+
+    /// <summary>
+    /// Opens a file or folder only to query its size, times and attributes. Unlike an open for reading,
+    /// this does not make antivirus software scan the file, which is over 50 times faster for small files.
+    /// </summary>
+    public static SafeFileHandle OpenForAttributes(string path) => Open(path, 0x80u /* FILE_READ_ATTRIBUTES */);
+
+    private static SafeFileHandle Open(string path, uint access)
     {
         var handle = PInvoke.CreateFile(
             LongPath(path),
-            0x80000000u, // GENERIC_READ
+            access,
             FILE_SHARE_MODE.FILE_SHARE_READ | FILE_SHARE_MODE.FILE_SHARE_WRITE | FILE_SHARE_MODE.FILE_SHARE_DELETE,
             null,
             FILE_CREATION_DISPOSITION.OPEN_EXISTING,
