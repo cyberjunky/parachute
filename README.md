@@ -24,7 +24,7 @@ It backs up files and folders to a PBS datastore and restores them again, with:
 
 ## Install
 
-Download **ParachuteSetup.exe** from the [latest release](https://github.com/cyberjunky/parachute/releases/latest) and open it (included from version 1.1.4 on). If Windows shows *Windows protected your PC*, click **More info** and then **Run anyway**: Parachute is signed with its own certificate, which Windows does not know.
+Download **ParachuteSetup.exe** from the [latest release](https://github.com/cyberjunky/parachute/releases/latest) and open it. If Windows shows *Windows protected your PC*, click **More info** and then **Run anyway**: Parachute is signed with its own certificate, which Windows does not know.
 
 Or open PowerShell, paste this line and press Enter:
 
@@ -76,7 +76,7 @@ Do these steps once in the PBS web interface.
 
 Parachute is installed as an MSIX package. The package holds the app **and** the backup service: Windows installs, starts and removes the service together with the app, and Parachute shows up in *Start* and *Settings → Apps* like any other app.
 
-Open **ParachuteSetup.exe** from the [latest release](https://github.com/cyberjunky/parachute/releases/latest) (from version 1.1.4 on), or run this in PowerShell:
+Open **ParachuteSetup.exe** from the [latest release](https://github.com/cyberjunky/parachute/releases/latest), or run this in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/cyberjunky/parachute/main/install.ps1 | iex
