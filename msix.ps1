@@ -64,6 +64,14 @@ $ServiceName = 'Parachute'
 $PackageName = 'Parachute'
 $version = ([xml](Get-Content (Join-Path $root 'Directory.Build.props'))).Project.PropertyGroup.Version
 $packageVersion = (@($version.Split('.')) + @('0', '0', '0', '0'))[0..3] -join '.'   # MSIX needs four parts
+if ($Install) {
+    # Windows refuses a package with the installed version but other contents, so a rebuild of the same
+    # version gets the next fourth number (1.1.3.1). The app itself keeps showing the three-part version.
+    $installed = Get-AppxPackage -Name 'Parachute' | Select-Object -First 1
+    if ($installed -and ([version]$installed.Version).ToString(3) -eq ([version]$packageVersion).ToString(3)) {
+        $packageVersion = '{0}.{1}' -f ([version]$packageVersion).ToString(3), (([version]$installed.Version).Revision + 1)
+    }
+}
 $arch = if ($Runtime -eq 'win-arm64') { 'arm64' } else { 'x64' }
 $msix = Join-Path $artifacts "Parachute-$version-$Runtime.msix"
 $cerFile = Join-Path $artifacts 'Parachute.cer'
@@ -162,7 +170,7 @@ function Build-Package {
     }
     $makeappx = Get-SdkTool 'makeappx.exe'
     $signtool = Get-SdkTool 'signtool.exe'
-    Write-Host "Packaging $version for $Runtime" -ForegroundColor Cyan
+    Write-Host "Packaging $packageVersion for $Runtime" -ForegroundColor Cyan
 
     # Layout: the published files, the tile images and the manifest.
     $layout = Join-Path $artifacts "msix\$Runtime"
