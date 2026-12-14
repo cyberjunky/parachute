@@ -2,7 +2,7 @@
 
 All notable changes to Parachute are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.6] - 2026-12-14
 
 ### Added
 
@@ -103,6 +103,7 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 
 - First version in this repository: backup jobs with Volume Shadow Copy, scheduling, restore, the notification area icon and the MSIX package.
 
+[1.1.6]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.6
 [1.1.5]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.5
 [1.1.4]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.4
 [1.1.3]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.3
