@@ -24,10 +24,15 @@ public sealed partial class HomePage : Page
     {
         App.ReloadConfig();
         App.Monitor.Changed += OnStatusChanged;
+        App.Updates.Changed += OnStatusChanged;
         Refresh();
     }
 
-    protected override void OnNavigatedFrom(NavigationEventArgs e) => App.Monitor.Changed -= OnStatusChanged;
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        App.Monitor.Changed -= OnStatusChanged;
+        App.Updates.Changed -= OnStatusChanged;
+    }
 
     private void OnStatusChanged(object? sender, EventArgs e) => Refresh();
 
@@ -66,6 +71,13 @@ public sealed partial class HomePage : Page
             StorageInfo.Message = string.Join("\n", low.Select(x =>
                     $"{config.FindServer(x.Job.ServerId)?.DisplayName ?? "?"} › {x.Job.Datastore}: {x.Space!.Warning()} Checked {Ui.When(x.Space.Checked)}."))
                 + "\nRemove old snapshots on the server, then run garbage collection there.";
+        }
+
+        UpdateInfo.IsOpen = App.Updates.ShowOnHome;
+        if (App.Updates.Available is { } update)
+        {
+            UpdateInfo.Title = $"Parachute {update} is available";
+            UpdateInfo.Message = $"This computer has version {Updater.Current}.";
         }
 
         // Service status.
@@ -143,6 +155,13 @@ public sealed partial class HomePage : Page
             ServiceAction.IsEnabled = true;
             await App.Monitor.PollAsync();
         }
+    }
+
+    private async void OnShowUpdate(object sender, RoutedEventArgs e) => await App.Updates.CheckAndShowAsync();
+
+    private void OnUpdateInfoClosed(InfoBar sender, InfoBarClosedEventArgs args)
+    {
+        if (args.Reason == InfoBarCloseReason.CloseButton) App.Updates.Dismiss();
     }
 
     private async void OnRunJob(object sender, RoutedEventArgs e)

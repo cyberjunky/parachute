@@ -43,8 +43,12 @@ public sealed class FileJobLog : IJobLog, IDisposable
     /// <summary>Warning lines are capped so a backup with millions of locked files keeps a readable log.</summary>
     public int MaxWarnings { get; init; } = 2000;
 
+    /// <summary>Also write debug lines (<c>AppSettings.DetailedLogs</c>).</summary>
+    public bool Detailed { get; init; }
+
     public void Write(LogLevel level, string message)
     {
+        if (level == LogLevel.Debug && !Detailed) return;
         lock (_lock)
         {
             if (level == LogLevel.Warning && ++_warnings > MaxWarnings)

@@ -152,6 +152,7 @@ internal static class Installer
             store.Open(OpenFlags.ReadWrite);
             store.Add(download.Certificate);
         }
+        RememberVersion();
         PowerShell($"Add-AppxPackage -Path '{download.Package.Replace("'", "''")}' -ForceApplicationShutdown");
 
         using var service = ServiceController.GetServices().FirstOrDefault(s => s.ServiceName == Name)
@@ -159,6 +160,22 @@ internal static class Installer
         if (service.Status is not (ServiceControllerStatus.Running or ServiceControllerStatus.StartPending)) service.Start();
         try { service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(60)); }
         catch (System.ServiceProcess.TimeoutException) { throw new SetupException("Parachute was installed, but its backup service did not start."); }
+    }
+
+    /// <summary>
+    /// Tells the new version which one it replaces, so it can show what changed. Versions that keep
+    /// updates.json themselves have done that already.
+    /// </summary>
+    private static void RememberVersion()
+    {
+        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Parachute");
+        string file = Path.Combine(folder, "updates.json");
+        try
+        {
+            if (Directory.Exists(folder) && !File.Exists(file) && InstalledVersion() is { } installed)
+                File.WriteAllText(file, $"{{ \"lastVersion\": \"{installed.ToString(3)}\" }}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }   // only the list of changes is shorter
     }
 
 #if DEBUG

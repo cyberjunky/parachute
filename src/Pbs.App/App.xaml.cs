@@ -34,6 +34,7 @@ public partial class App : Application
     public static new App Current => (App)Application.Current;
     public MainWindow? MainWindow { get; private set; }
     public ServiceMonitor Monitor { get; private set; } = null!;
+    public Updater Updates { get; private set; } = null!;
     public DispatcherQueue Dispatcher { get; private set; } = null!;
     public static string IconPath => Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
 
@@ -143,7 +144,7 @@ public partial class App : Application
             _ = Task.Run(() => { try { SignInTask.RefreshCommand(); } catch (Exception) { } });
         }
         ReloadConfig();
-        Notifications.Initialize();
+        Notifications.Initialize(clicked: () => Dispatcher.TryEnqueue(ShowMainWindow));
 
         Monitor = new ServiceMonitor(Dispatcher);
         Monitor.Changed += (_, _) => UpdateTray();
@@ -153,6 +154,7 @@ public partial class App : Application
             if (Config.Settings.NotifyOnFailure) Notifications.Show("The backup server is running out of space", $"{e.Warning} Job “{e.Job}”.");
         };
         Monitor.Start();
+        Updates = new Updater(this);
 
         if (!Program.SideBySide)
         {
@@ -200,6 +202,7 @@ public partial class App : Application
             MainWindow.ApplyStartupState();
         }
         MainWindow.BringToFront();
+        _ = Updates.ShowWhatsNewOnceAsync();
         if (wasHidden) MainWindow.ScheduleDonatePrompt();   // each time the window opens, like a page load
         Monitor.SetFast(true);
     }

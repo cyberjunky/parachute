@@ -95,7 +95,7 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
         using (var log = new FileJobLog(logFile, (level, msg) =>
         {
             if (level >= CoreLogLevel.Info) lastMessage = msg;
-        }))
+        }) { Detailed = config.Settings.DetailedLogs })
         {
             log.Info($"Job '{job.Name}' started by Parachute service {Version}");
             try

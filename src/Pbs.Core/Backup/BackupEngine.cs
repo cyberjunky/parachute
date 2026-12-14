@@ -167,6 +167,8 @@ public static class BackupEngine
             if (previous is not null)
                 log.Info($"{stats.FilesUnchanged:N0} unchanged files ({Format.Bytes(stats.BytesUnchanged)}) were not read again; " +
                          $"{stats.Files - stats.FilesUnchanged:N0} files read");
+            if (stats.Links > 0)
+                log.Info($"{stats.Links:N0} links skipped: what they point to is only backed up where it really is");
 
             // End both sessions now: on the server they lock the previous snapshot, so retention could not remove it.
             if (previous is not null) await previous.DisposeAsync();
@@ -500,6 +502,13 @@ internal sealed class ArchiveWalker
             if (IsLink(e.ReparseTag))
             {
                 _log.Debug($"Skipped link {childOriginal}");
+                _stats.AddLink();
+                continue;
+            }
+            if (e.ReparseTag == NativeDirectory.ReparseTagUnixSocket)
+            {
+                // Programs talk to each other through it. It has no contents, and Windows refuses to open it.
+                _log.Debug($"Skipped socket {childOriginal}");
                 _stats.AddSkipped();
                 continue;
             }

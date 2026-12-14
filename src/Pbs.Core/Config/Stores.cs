@@ -421,6 +421,7 @@ public static class RunHistory
     UseStringEnumConverter = true)]
 [JsonSerializable(typeof(AppConfig))]
 [JsonSerializable(typeof(Dictionary<Guid, JobState>))]
+[JsonSerializable(typeof(Updates.UpdateState))]
 public sealed partial class CoreJson : JsonSerializerContext;
 
 [JsonSourceGenerationOptions(

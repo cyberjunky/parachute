@@ -2,6 +2,23 @@
 
 All notable changes to Parachute are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- After an update, Parachute shows what changed since the version you had. *Settings → About → Release notes* shows the whole list.
+- *Settings → Updates*: *Check for updates* looks for a new version, shows what is new in it and starts Setup to install it. With *Check for updates every day* (off by default) a notification and a message on *Home* tell you about a new version.
+- *Settings → Performance and logs → Detailed logs* (off by default) adds the DEBUG lines to the logs.
+
+### Changed
+
+- Logs no longer contain DEBUG lines, such as a line for every skipped link, unless *Detailed logs* is on. Skipped links are counted in one line at the end.
+- Clicking a notification opens the Parachute window.
+
+### Fixed
+
+- A Unix socket, such as Docker's `engine.sock`, made a backup end "with warnings". It has no contents to back up, so it is skipped without a warning.
+
 ## [1.1.5] - 2026-12-13
 
 ### Added

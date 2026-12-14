@@ -1,4 +1,3 @@
-using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -16,8 +15,7 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
-        string version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "1.0";
-        VersionText.Text = $"Version {version} · .NET {Environment.Version} · {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture}";
+        VersionText.Text = $"Version {Updater.Current} · .NET {Environment.Version} · {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture}";
         Loaded += (_, _) => App.Monitor.Changed += OnMonitorChanged;
         Unloaded += (_, _) => App.Monitor.Changed -= OnMonitorChanged;
     }
@@ -35,9 +33,12 @@ public sealed partial class SettingsPage : Page
         ConcurrencyBox.Value = s.UploadConcurrency;
         UploadLimitBox.Value = s.UploadLimitMbps;
         LogDaysBox.Value = s.LogRetentionDays;
+        DetailedLogsSwitch.IsOn = s.DetailedLogs;
+        UpdatesSwitch.IsOn = s.CheckForUpdates;
         SignInSwitch.IsOn = SignInTask.IsEnabled();
         _loading = false;
         UpdateService();
+        ShowLastCheck();
     }
 
     private void OnMonitorChanged(object? sender, EventArgs e) => UpdateService();
@@ -124,12 +125,40 @@ public sealed partial class SettingsPage : Page
         s.CloseToNotificationArea = CloseToTraySwitch.IsOn;
         s.NotifyOnFailure = NotifyFailureSwitch.IsOn;
         s.NotifyOnSuccess = NotifySuccessSwitch.IsOn;
+        s.DetailedLogs = DetailedLogsSwitch.IsOn;
+        s.CheckForUpdates = UpdatesSwitch.IsOn;
         if (!double.IsNaN(ConcurrencyBox.Value)) s.UploadConcurrency = Math.Clamp((int)ConcurrencyBox.Value, 1, 32);
         s.UploadLimitMbps = double.IsNaN(UploadLimitBox.Value) ? 0 : Math.Clamp((int)UploadLimitBox.Value, 0, 100_000);
         if (!double.IsNaN(LogDaysBox.Value)) s.LogRetentionDays = Math.Clamp((int)LogDaysBox.Value, 7, 3650);
         try { await App.SaveConfigAsync(); }
         catch (Exception ex) { App.MainWindow!.ShowError("Settings could not be saved", ex.Message); }
     }
+
+    private void ShowLastCheck() =>
+        UpdatesText.Text = App.Updates.LastCheck is { } t ? $"Last checked: {Ui.When(t)}" : "";
+
+    private async void OnUpdatesToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        await SaveAsync();
+        await App.Updates.CheckIfDueAsync();
+        ShowLastCheck();
+    }
+
+    private async void OnCheckUpdates(object sender, RoutedEventArgs e)
+    {
+        CheckUpdatesButton.IsEnabled = false;
+        UpdatesBusy.IsActive = true;
+        try { await App.Updates.CheckAndShowAsync(); }
+        finally
+        {
+            CheckUpdatesButton.IsEnabled = true;
+            UpdatesBusy.IsActive = false;
+            ShowLastCheck();
+        }
+    }
+
+    private async void OnShowReleaseNotes(object sender, RoutedEventArgs e) => await App.Updates.ShowReleaseNotesAsync();
 
     private void OnShowLicense(object sender, RoutedEventArgs e) => Shell.Open(Path.Combine(AppContext.BaseDirectory, "LICENSE.txt"));
     private void OnDonatePayPal(object sender, RoutedEventArgs e) => Shell.Open("https://www.paypal.me/cyberjunkynl/");

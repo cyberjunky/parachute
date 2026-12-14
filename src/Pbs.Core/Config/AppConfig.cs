@@ -75,6 +75,10 @@ public sealed class AppSettings
     public bool CloseToNotificationArea { get; set; } = true;
     /// <summary>Days to keep local run logs.</summary>
     public int LogRetentionDays { get; set; } = 90;
+    /// <summary>Run logs also get the debug lines: every skipped link, files that are read again, error details.</summary>
+    public bool DetailedLogs { get; set; }
+    /// <summary>The app looks for a new release on GitHub once a day.</summary>
+    public bool CheckForUpdates { get; set; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ScheduleKind>))]

@@ -20,6 +20,7 @@ public static unsafe partial class NativeDirectory
     public const uint ReparseTagMountPoint = 0xA0000003;   // junction or mounted volume
     public const uint ReparseTagSymlink = 0xA000000C;
     public const uint ReparseTagAppExecLink = 0x8000001B;  // app execution alias (WindowsApps)
+    public const uint ReparseTagUnixSocket = 0x80000023;   // AF_UNIX socket, e.g. of Docker
 
     private const int FindExInfoBasic = 1;
     private const int FindExSearchNameMatch = 0;

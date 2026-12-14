@@ -56,7 +56,24 @@
           <TextBlock Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,-6,0,0"
                      Text="0 means no limit. Applies to all backups from the next run on; use it to keep the network usable during backups." />
           <NumberBox x:Name="LogDaysBox" Header="Keep run logs for (days)" Minimum="7" Maximum="3650" SpinButtonPlacementMode="Inline" Width="220" HorizontalAlignment="Left" ValueChanged="OnNumberChanged" />
+          <ToggleSwitch x:Name="DetailedLogsSwitch" Header="Detailed logs" Toggled="OnSettingChanged" />
+          <TextBlock Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,-6,0,0"
+                     Text="Adds DEBUG lines, such as every skipped link and the technical details of an error. Only needed to find the cause of a problem." />
           <HyperlinkButton Content="Open logs folder" Click="OnOpenLogsFolder" Padding="0" />
+        </StackPanel>
+      </Border>
+
+      <TextBlock Text="Updates" Style="{StaticResource SectionHeaderStyle}" />
+      <Border Style="{StaticResource CardStyle}">
+        <StackPanel Spacing="12">
+          <ToggleSwitch x:Name="UpdatesSwitch" Header="Check for updates every day" Toggled="OnUpdatesToggled" />
+          <TextBlock Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,-6,0,0"
+                     Text="Asks GitHub for the latest version while the app is running, and tells you with a notification and on Home. Nothing is installed without asking." />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="OnCheckUpdates" />
+            <TextBlock x:Name="UpdatesText" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center" />
+            <ProgressRing x:Name="UpdatesBusy" IsActive="False" Width="20" Height="20" />
+          </StackPanel>
         </StackPanel>
       </Border>
 
@@ -76,6 +93,7 @@
                        Text="File-level backups to Proxmox Backup Server, with deduplication, Volume Shadow Copy and verified restores. Not affiliated with Proxmox Server Solutions GmbH." />
             <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="Copyright © 2026 cyberjunky · MIT License" Margin="0,8,0,0" />
             <StackPanel Orientation="Horizontal" Spacing="16">
+              <HyperlinkButton Content="Release notes" Click="OnShowReleaseNotes" Padding="0" />
               <HyperlinkButton Content="License" Click="OnShowLicense" Padding="0" />
               <HyperlinkButton Content="Source code" NavigateUri="https://github.com/cyberjunky/parachute" Padding="0" />
               <HyperlinkButton Content="Report an issue" NavigateUri="https://github.com/cyberjunky/parachute/issues" Padding="0" />

@@ -453,7 +453,7 @@ public sealed partial class RestorePage : Page
         var snapshot = (SnapshotBox.SelectedItem as SnapshotItem)?.Snapshot;
         string logFile = Path.Combine(AppPaths.LogsDirectory, started.ToString("yyyy-MM"), $"Restore_{started:yyyyMMdd-HHmmss}.log");
         FileJobLog? fileLog = null;
-        try { fileLog = new FileJobLog(logFile, Collect); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        try { fileLog = new FileJobLog(logFile, Collect) { Detailed = App.Config.Settings.DetailedLogs }; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         IJobLog log = fileLog ?? (IJobLog)new DelegateJobLog(Collect);
         log.Info($"Restore from {(ServerBox.SelectedItem as ServerConfig)?.DisplayName} › {DatastoreBox.SelectedItem}"
             + (Namespace is { } ns ? $" › {ns}" : "")

@@ -5,7 +5,7 @@ public sealed class BackupStats
 {
     private long _bytesRead, _bytesNew, _bytesReused, _bytesUploaded;
     private long _chunksNew, _chunksReused;
-    private long _files, _directories, _skipped, _warnings;
+    private long _files, _directories, _skipped, _warnings, _links;
     private long _filesUnchanged, _bytesUnchanged;
     private long _filesPending, _bytesPending;
 
@@ -19,6 +19,7 @@ public sealed class BackupStats
     public long Directories => Volatile.Read(ref _directories);
     public long Skipped => Volatile.Read(ref _skipped);
     public long Warnings => Volatile.Read(ref _warnings);
+    public long Links => Volatile.Read(ref _links);
     /// <summary>Files found unchanged since the previous snapshot and not read again.</summary>
     public long FilesUnchanged => Volatile.Read(ref _filesUnchanged);
     public long BytesUnchanged => Volatile.Read(ref _bytesUnchanged);
@@ -79,6 +80,7 @@ public sealed class BackupStats
     }
     internal void AddDirectory() => Interlocked.Increment(ref _directories);
     internal void AddSkipped() => Interlocked.Increment(ref _skipped);
+    internal void AddLink() { Interlocked.Increment(ref _links); AddSkipped(); }
     internal void AddWarning() => Interlocked.Increment(ref _warnings);
 
     public BackupProgress Snapshot(string phase) => new(

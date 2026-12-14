@@ -15,6 +15,12 @@
         </InfoBar.ActionButton>
       </InfoBar>
 
+      <InfoBar x:Name="UpdateInfo" Margin="0,8,0,0" IsOpen="False" Closed="OnUpdateInfoClosed">
+        <InfoBar.ActionButton>
+          <Button Content="See what's new" Click="OnShowUpdate" />
+        </InfoBar.ActionButton>
+      </InfoBar>
+
       <InfoBar x:Name="StorageInfo" Margin="0,8,0,0" IsClosable="False" IsOpen="False" Title="The backup server is running out of space" />
 
       <!-- Running backup -->

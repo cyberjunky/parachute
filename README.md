@@ -99,7 +99,7 @@ Trusting the certificate allows only packages signed with its key; see [SECURITY
 
 Then start **Parachute** from the Start menu and accept the administrator (UAC) prompt.
 
-**Updating:** open Setup or run the command again, or install a newer package by hand. Windows stops the service and the app, replaces the files and starts the service again; a backup that is running is cancelled. Jobs, servers and history are kept in `%ProgramData%\Parachute`.
+**Updating:** use *Settings → Updates → Check for updates* in the app, open Setup or run the command again, or install a newer package by hand. Windows stops the service and the app, replaces the files and starts the service again; a backup that is running is cancelled. Jobs, servers and history are kept in `%ProgramData%\Parachute`.
 
 ## Configuration
 
@@ -163,6 +163,8 @@ Go to **Backup jobs → New job**.
   - Right-click it for *Back up now* and *Exit*.
   - *Settings → Show in the notification area when I sign in* starts it at sign-in without a UAC prompt.
 - **Notifications:** Windows notifications for failed (and optionally successful) backups appear while the app is running.
+- **Updates:** *Settings → Updates → Check for updates* asks GitHub for the latest version, shows what is new in it and starts Setup to install it. *Check for updates every day* does that check by itself while the app is running, and tells you with a notification and on *Home*; it is off by default and never installs anything without asking. After an update, the app shows what changed since the version you had.
+- **Detailed logs:** *Settings → Performance and logs → Detailed logs* adds DEBUG lines to the logs, such as every skipped link and the technical details of an error. Turn it on when you are looking for the cause of a problem.
 - **Upload speed limit:** *Settings → Performance and logs → Upload speed limit (Mbit/s)* caps the upload of every backup from the next run on. 0 means no limit.
 
 Backups run in the service, so they continue when you close the app or sign out.
@@ -212,7 +214,7 @@ Snapshots on the server are not touched. Remove them in the PBS web interface if
 - Client-side encryption is not supported. Encrypted snapshots cannot be restored with this client.
 - A file whose contents changed but whose size, modification time and attributes did not is treated as unchanged (as in the official client). Programs practically never do this, but tools that reset the modification time can. Turn off *Skip unchanged files* for a job if that matters.
 - ACLs, alternate data streams and extended attributes are not backed up. The modified time and the hidden/system/archive/read-only attributes are.
-- Symbolic links, junctions and online-only (cloud placeholder) files are skipped.
+- Symbolic links, junctions, Unix sockets and online-only (cloud placeholder) files are skipped.
 
 ## Building from source
 

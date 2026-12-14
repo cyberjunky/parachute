@@ -191,10 +191,11 @@ public static class Notifications
 {
     private static bool _registered;
 
-    public static void Initialize()
+    public static void Initialize(Action clicked)
     {
         try
         {
+            AppNotificationManager.Default.NotificationInvoked += (_, _) => clicked();
             AppNotificationManager.Default.Register();
             _registered = true;
         }
@@ -245,6 +246,18 @@ public static class Shell
     {
         try { Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"\"{folder}\"")); }
         catch (Exception) { }
+    }
+
+    /// <summary>
+    /// Starts a program through the user's own Explorer, so it is no part of this (packaged) app: Windows closes
+    /// the app and everything it started when Setup updates it. The program asks for administrator rights itself.
+    /// </summary>
+    public static void StartDetached(string exe)
+    {
+        // Explorer runs without elevation and cannot read the data folder otherwise.
+        if (Elevation.IsElevated && WindowsIdentity.GetCurrent().User is { } me)
+            DataFolderSecurity.GrantRead(Path.GetDirectoryName(exe)!, me);
+        OpenFolder(exe);
     }
 
     public static void Open(string pathOrUrl)
