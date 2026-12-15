@@ -11,7 +11,7 @@ namespace Pbs.App;
 public partial class App : Application
 {
     private TrayIcon? _tray;
-    private bool _exiting;
+    private bool _exiting, _creatingWindow;
 
     public App()
     {
@@ -176,15 +176,21 @@ public partial class App : Application
     {
         if (MainWindow is null)
         {
-            MainWindow = new MainWindow();
-            MainWindow.Closed += (_, e) =>
+            // Windows can deliver another click on the tray icon while the window is being created, which would create a second one.
+            if (_creatingWindow) return;
+            _creatingWindow = true;
+            MainWindow window;
+            try { window = new MainWindow(); }
+            finally { _creatingWindow = false; }
+            MainWindow = window;
+            window.Closed += (_, e) =>
             {
-                MainWindow.SavePlacement();
+                window.SavePlacement();
                 if (!_exiting && _tray is not null && Config.Settings.CloseToNotificationArea)
                 {
                     // Standard background-app behaviour: closing the window keeps the app in the tray.
                     e.Handled = true;
-                    MainWindow.AppWindow.Hide();
+                    window.AppWindow.Hide();
                     Monitor.SetFast(false);
                     ShowTrayHintOnce();
                     return;

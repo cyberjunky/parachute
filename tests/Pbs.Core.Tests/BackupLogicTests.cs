@@ -288,7 +288,9 @@ public sealed class BackupLogicTests
         Assert.IsNull(Space(200).Warning());
         Assert.IsNull(Space(200, 60).Warning());       // full in two months: too early to warn
         Assert.IsNull(Space(200, -5).Warning());       // a date in the past: usage is not growing
-        Assert.IsNotNull(Space(200, 7).Warning());
+        Assert.IsNull(Space(200, 7).Warning());        // 40% free: the forecast follows one large first backup
+        Assert.IsNull(Space(90).Warning());
+        Assert.IsNotNull(Space(90, 7).Warning());
         Assert.IsNotNull(Space(40).Warning());
         Assert.IsFalse(Space(1).IsFull());
         Assert.IsTrue(Space(0).IsFull());

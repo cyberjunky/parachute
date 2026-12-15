@@ -20,7 +20,7 @@
       - installs or updates the package and checks that the service runs.
 
 .PARAMETER Runtime
-    win-x64 (default) or win-arm64.
+    win-x64 (default), win-arm64, or all: both, and ParachuteSetup.exe, as in a release.
 
 .PARAMETER Publish
     Run publish.ps1 first (without the unit tests).
@@ -50,7 +50,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('win-x64', 'win-arm64')]
+    [ValidateSet('win-x64', 'win-arm64', 'all')]
     [string]$Runtime = 'win-x64',
     [switch]$Publish,
     [switch]$Install,
@@ -62,6 +62,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+if ($Runtime -eq 'all') {
+    if ($Install) { throw 'Choose one -Runtime to install.' }
+    & $PSCommandPath -Runtime win-x64 -Publish:$Publish -Publisher $Publisher
+    & $PSCommandPath -Runtime win-arm64 -Publish:$Publish -Publisher $Publisher -Setup
+    return
+}
 
 $root = $PSScriptRoot
 $artifacts = Join-Path $root 'artifacts'

@@ -111,7 +111,7 @@ public sealed unsafe class TrayIcon : IDisposable
             // NOTIFYICON_VERSION_4: the event is in LOWORD(lParam).
             switch ((uint)(lParam & 0xFFFF))
             {
-                case WM_LBUTTONUP or NIN_SELECT or NIN_KEYSELECT:
+                case NIN_SELECT or NIN_KEYSELECT:   // a click also sends WM_LBUTTONUP: handling both would open the window twice
                     OpenRequested?.Invoke();
                     break;
                 case WM_CONTEXTMENU or WM_RBUTTONUP:

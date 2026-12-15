@@ -48,9 +48,7 @@ jobs:
 
       - name: Package
         shell: powershell
-        run: |
-          ./msix.ps1 -Runtime win-x64
-          ./msix.ps1 -Runtime win-arm64 -Setup
+        run: ./msix.ps1 -Runtime all
 
       - name: Publish the release
         shell: powershell

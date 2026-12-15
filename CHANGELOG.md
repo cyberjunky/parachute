@@ -2,6 +2,13 @@
 
 All notable changes to Parachute are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.7] - 2026-12-15
+
+### Fixed
+
+- The window sometimes did not close with the X. A click on the notification area icon could create two windows, and the X then closed the hidden one.
+- The warning that the backup server is running out of space also came with plenty of room left, because the server's forecast assumes that every backup is as large as a big first one. The forecast now only counts when less than 20% is free.
+
 ## [1.1.6] - 2026-12-14
 
 ### Added

@@ -10,6 +10,11 @@ namespace Pbs.Core.Backup;
 public sealed record StorageSpace(long Total, long Avail, long? FullDate, DateTime Checked)
 {
     private const double LowShare = 0.10;
+    /// <summary>
+    /// The forecast extends recent growth: after one large first backup it says "full in days", while the next ones
+    /// only add what changed. It counts only when there is not much room left either.
+    /// </summary>
+    private const double ForecastShare = 0.20;
     private const long MaxReserve = 1L << 30;
     private static readonly TimeSpan ForecastWarning = TimeSpan.FromDays(14);
 
@@ -25,7 +30,7 @@ public sealed record StorageSpace(long Total, long Avail, long? FullDate, DateTi
     public string? Warning()
     {
         DateTime? full = FullDate is { } t ? DateTimeOffset.FromUnixTimeSeconds(t).LocalDateTime : null;
-        bool soon = full is { } f && f > Checked && f - Checked < ForecastWarning;
+        bool soon = Avail < Total * ForecastShare && full is { } f && f > Checked && f - Checked < ForecastWarning;
         if (IsFull()) return $"The storage is full: {Describe()}.";
         if (Avail < Total * LowShare || soon)
             return $"{Describe()}." + (soon ? $" At the current rate it is full around {full:d}." : "");

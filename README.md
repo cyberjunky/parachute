@@ -232,8 +232,8 @@ dotnet test --project tests\Pbs.Core.Tests -p:Platform=x64
 .\publish.ps1 -Runtime all            # x64 and ARM64
 
 # Signed MSIX package from the published folder: artifacts\Parachute-<version>-win-x64.msix
-.\msix.ps1                     # add -Publish to run publish.ps1 first, -Runtime win-arm64 for ARM64
-.\msix.ps1 -Install            # also install it on this computer
+.\msix.ps1                    # add -Publish to run publish.ps1 first, -Runtime all for x64 and ARM64
+.\msix.ps1 -Install           # also install it on this computer
 ```
 
 `msix.ps1` needs no Windows SDK: `makeappx` and `signtool` come from the `Microsoft.Windows.SDK.BuildTools` NuGet package that the build already downloads. The first run creates a self-signed code-signing certificate (*CN=Parachute self-signed*, valid for 5 years) in *Current User → Personal* and reuses it afterwards, so new packages can update installed ones. Its public part is saved as `artifacts\Parachute.cer`. Increase `<Version>` in `Directory.Build.props` for each release you hand out; `msix.ps1 -Install` also reinstalls the same version.
