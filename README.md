@@ -176,6 +176,7 @@ Turn on *Settings → Encryption → Encrypt backups on this computer*. Parachut
 - **To restore on another computer,** import the key file there first. The snapshot list marks encrypted snapshots, and Parachute picks the right key by itself.
 - **The official client can use the same key file:** `proxmox-backup-client restore host/<name>/<time> files.pxar /target --keyfile key.json`. In the other direction, key files made with `proxmox-backup-client key create` can be imported, and encrypted file backups of the official client can be restored.
 - **The first backup after turning encryption on or off, or after changing the key, uploads everything again.** Encrypted data cannot share chunks with unencrypted data or with another key. Older snapshots stay as they are: encryption does not change what is already on the server.
+- **To delete a key,** use *Delete key…*. The key that new backups use cannot be deleted while encryption is on. Backups made with a deleted key can only be restored after importing its key file again.
 - **What the server can still see:** the group name, times, sizes and the names of the archives, but no file names or contents. Its web interface cannot show the files, and its verification checks that encrypted chunks are undamaged, not what is in them. Parachute checks the contents when it restores.
 
 Backups run in the service, so they continue when you close the app or sign out.

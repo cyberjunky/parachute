@@ -73,6 +73,39 @@ internal static class EncryptionDialogs
         return key.Fingerprint;
     }
 
+    /// <summary>Asks which key to delete. Returns its fingerprint, or null when cancelled.</summary>
+    public static async Task<string?> ChooseKeyToDeleteAsync(IReadOnlyList<string> fingerprints)
+    {
+        var keys = new ComboBox
+        {
+            Header = "Key to delete", MinWidth = 280, PlaceholderText = "Choose a key",
+            ItemsSource = fingerprints.Select(CryptKey.ShortFingerprint).ToList(),
+            SelectedIndex = fingerprints.Count == 1 ? 0 : -1,
+        };
+        var confirmed = new CheckBox { Content = Text("I have a copy of the key file, or I no longer need these backups") };
+        var dialog = new ContentDialog
+        {
+            Title = "Delete an encryption key", PrimaryButtonText = "Delete key", CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = false,
+            Content = new StackPanel
+            {
+                Spacing = 12, MinWidth = 440,
+                Children =
+                {
+                    Text("Backups made with this key can then no longer be restored on this computer, unless you import the key file again. "
+                        + "Without a copy of the key file they are lost for good. Key files you saved are not deleted."),
+                    keys, confirmed,
+                },
+            },
+        };
+        void Sync() => dialog.IsPrimaryButtonEnabled = keys.SelectedIndex >= 0 && confirmed.IsChecked == true;
+        // The confirmation is about one key: ask again when another one is chosen.
+        keys.SelectionChanged += (_, _) => { confirmed.IsChecked = false; Sync(); };
+        confirmed.Checked += (_, _) => Sync();
+        confirmed.Unchecked += (_, _) => Sync();
+        return await Ui.ShowDialogAsync(dialog) == ContentDialogResult.Primary ? fingerprints[keys.SelectedIndex] : null;
+    }
+
     private static async Task<CryptKey?> UnlockAsync(byte[] file)
     {
         string? error = null;

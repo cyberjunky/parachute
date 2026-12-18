@@ -144,8 +144,14 @@ public sealed class EncryptionTests
             Assert.IsNull(KeyStore.Load(CryptKey.Generate().Fingerprint));
             Assert.ThrowsExactly<InvalidDataException>(() => KeyStore.Load(@"..\..\x"));   // comes from the server
 
+            Assert.ThrowsExactly<InvalidOperationException>(() => KeyStore.Delete(key.Fingerprint, settings));
+            KeyStore.Delete(older.Fingerprint, settings);
+            Assert.AreEqual(key.Fingerprint, KeyStore.List().Single());
+
             settings.EncryptBackups = false;
             Assert.IsNull(KeyStore.ForBackup(settings));
+            KeyStore.Delete(key.Fingerprint, settings);
+            Assert.IsEmpty(KeyStore.List());
         }
         finally { Directory.Delete(folder, true); }
     }

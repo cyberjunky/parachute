@@ -39,9 +39,10 @@
             <Button Content="Create key…" Click="OnCreateKey" />
             <Button Content="Import key…" Click="OnImportKey" />
             <Button x:Name="ExportKeyButton" Content="Save a copy of the key…" Click="OnExportKey" />
+            <Button x:Name="DeleteKeyButton" Content="Delete key…" Click="OnDeleteKey" />
           </StackPanel>
           <TextBlock Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
-                     Text="Without the key, encrypted backups cannot be restored. Keep a copy of the key file somewhere other than this computer. Key files work with proxmox-backup-client too. Older keys stay here, so older backups can still be restored." />
+                     Text="Without the key, encrypted backups cannot be restored. Keep a copy of the key file somewhere other than this computer. Key files work with proxmox-backup-client too. Older keys stay here until you delete them, so older backups can still be restored." />
         </StackPanel>
       </Border>
 

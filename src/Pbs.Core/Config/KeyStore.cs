@@ -4,8 +4,8 @@ using Pbs.Core.Formats;
 namespace Pbs.Core.Config;
 
 /// <summary>
-/// Encryption keys, protected like the token secrets (DPAPI in the ACL-protected data folder). Every key ever used
-/// here is kept, by fingerprint, because older snapshots still need it.
+/// Encryption keys, protected like the token secrets (DPAPI in the ACL-protected data folder). Keys are kept by
+/// fingerprint until the user deletes them, because older snapshots still need them.
 /// </summary>
 public static class KeyStore
 {
@@ -37,6 +37,14 @@ public static class KeyStore
         byte[] plain = KeyFile.Write(key, null, created);
         try { AppPaths.WriteAtomic(PathFor(key.Fingerprint), ProtectedData.Protect(plain, Entropy, DataProtectionScope.LocalMachine)); }
         finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    /// <summary>Deletes a key from this computer. Refuses the one that new backups are encrypted with.</summary>
+    public static void Delete(string fingerprint, AppSettings settings)
+    {
+        if (settings.EncryptBackups && settings.EncryptionKey == fingerprint)
+            throw new InvalidOperationException("This key is used for new backups. Choose another key or turn encryption off first.");
+        File.Delete(PathFor(fingerprint));
     }
 
     /// <summary>The key with this fingerprint; null when it is not on this computer.</summary>

@@ -150,9 +150,10 @@ public sealed partial class SettingsPage : Page
         EncryptSwitch.IsOn = s.EncryptBackups;
         KeyBox.ItemsSource = _keys.Select(CryptKey.ShortFingerprint).ToList();
         KeyBox.SelectedIndex = s.EncryptionKey is { } used ? _keys.IndexOf(used) : -1;
-        KeyBox.PlaceholderText = s.EncryptionKey is { } missing ? $"{CryptKey.ShortFingerprint(missing)} is not on this computer" : "No key";
+        KeyBox.PlaceholderText = s.EncryptionKey is { } missing ? $"{CryptKey.ShortFingerprint(missing)} is not on this computer" : "Choose a key";
         KeyBox.Visibility = _keys.Count > 0 || s.EncryptionKey is not null ? Visibility.Visible : Visibility.Collapsed;
         ExportKeyButton.IsEnabled = KeyBox.SelectedIndex >= 0;
+        DeleteKeyButton.IsEnabled = _keys.Count > 0;
         _loading = loading;
     }
 
@@ -212,6 +213,21 @@ public sealed partial class SettingsPage : Page
         try { await EncryptionDialogs.ExportAsync(fingerprint); }
         catch (Exception ex) { await Ui.MessageAsync("The key file could not be saved", ex.Message); }
     }
+
+    private async void OnDeleteKey(object sender, RoutedEventArgs e) =>
+        await ChangeEncryptionAsync(async s =>
+        {
+            var deletable = _keys.Where(k => !(s.EncryptBackups && k == s.EncryptionKey)).ToList();
+            if (deletable.Count == 0)
+            {
+                await Ui.MessageAsync("This key is in use", "New backups are encrypted with your only key. Turn encryption off or create another key first.");
+                return;
+            }
+            if (await EncryptionDialogs.ChooseKeyToDeleteAsync(deletable) is not { } key) return;
+            KeyStore.Delete(key, s);
+            if (s.EncryptionKey == key) s.EncryptionKey = null;
+            App.MainWindow!.ShowInfo(InfoBarSeverity.Success, "", $"The key {CryptKey.ShortFingerprint(key)} was deleted from this computer.");
+        });
 
     private void ShowLastCheck() =>
         UpdatesText.Text = App.Updates.LastCheck is { } t ? $"Last checked: {Ui.When(t)}" : "";

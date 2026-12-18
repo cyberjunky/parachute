@@ -8,6 +8,7 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 
 - *Settings → Encryption*: backups can be encrypted on your computer before they are sent (off by default). Snapshots, keys and key files are compatible with `proxmox-backup-client`: each can restore what the other made.
 - Encrypted snapshots can be restored, also those made by `proxmox-backup-client`, after importing the key file. The snapshot list shows which ones are encrypted.
+- *Settings → Encryption → Delete key…* removes a key you no longer need from this computer.
 
 ### Changed
 
