@@ -66,6 +66,19 @@ public sealed class BackupWriterSession : PbsSession
         }
     }
 
+    /// <summary>The manifest of the previous snapshot of this group; null if there is no usable previous snapshot.</summary>
+    public async Task<BackupManifest?> DownloadPreviousManifestAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var response = await SendAsync(
+                new HttpRequestMessage(HttpMethod.Get, "previous" + Query(("archive-name", BackupReaderSession.ManifestName))), ct);
+            return BackupReaderSession.ParseManifest(await response.Content.ReadAsByteArrayAsync(ct));
+        }
+        catch (PbsException ex) when (ex.StatusCode is 400 or 404 or 500) { return null; }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException) { return null; }
+    }
+
     public async Task<int> CreateDynamicIndexAsync(string archiveName, CancellationToken ct = default)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "dynamic_index")
@@ -116,12 +129,14 @@ public sealed class BackupWriterSession : PbsSession
         using var response = await SendAsync(new HttpRequestMessage(HttpMethod.Post, path) { Content = content }, ct);
     }
 
-    public Task UploadManifestAsync(List<ManifestFile> files, CancellationToken ct = default)
+    /// <summary>Uploads the manifest, signed when there is a key. The manifest itself is never encrypted: the server reads it.</summary>
+    public Task UploadManifestAsync(List<ManifestFile> files, CryptKey? key = null, CancellationToken ct = default)
     {
         using var empty = JsonDocument.Parse("{}");
         var manifest = new BackupManifest(BackupType.Host, BackupId, BackupTime, files, null, empty.RootElement.Clone());
+        if (key is not null) manifest = manifest.Sign(key);
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(manifest, PbsJson.Default.BackupManifest);
-        return UploadBlobAsync("index.json.blob", DataBlob.Encode(json, compress: false), ct);
+        return UploadBlobAsync(BackupReaderSession.ManifestName, DataBlob.Encode(json, compress: false), ct);
     }
 
     /// <summary>Commits the snapshot. Dispose the session afterwards to end the server task.</summary>
@@ -134,6 +149,8 @@ public sealed class BackupWriterSession : PbsSession
 /// <summary>Reader side of the backup protocol: download index files and chunks of one snapshot.</summary>
 public sealed class BackupReaderSession : PbsSession
 {
+    internal const string ManifestName = "index.json.blob";
+
     private BackupReaderSession(Stream upgraded) : base(upgraded) { }
 
     public static async Task<BackupReaderSession> OpenAsync(
@@ -157,24 +174,29 @@ public sealed class BackupReaderSession : PbsSession
         return await response.Content.ReadAsByteArrayAsync(ct);
     }
 
-    public async Task<BackupManifest> DownloadManifestAsync(CancellationToken ct = default)
-    {
-        var blob = await DownloadAsync("index.json.blob", ct);
-        return JsonSerializer.Deserialize(DataBlob.Decode(blob), PbsJson.Default.BackupManifest)
+    public async Task<BackupManifest> DownloadManifestAsync(CancellationToken ct = default) =>
+        ParseManifest(await DownloadAsync(ManifestName, ct));
+
+    internal static BackupManifest ParseManifest(byte[] blob) =>
+        JsonSerializer.Deserialize(DataBlob.Decode(blob), PbsJson.Default.BackupManifest)
             ?? throw new InvalidDataException("Empty snapshot manifest.");
+
+    /// <summary>Downloads an index and checks it against the manifest.</summary>
+    public async Task<DynamicIndex> DownloadDynamicIndexAsync(BackupManifest manifest, string archiveName, CancellationToken ct = default)
+    {
+        var index = DynamicIndex.Parse(await DownloadAsync(archiveName, ct));
+        manifest.VerifyIndex(archiveName, index);
+        return index;
     }
 
-    public async Task<DynamicIndex> DownloadDynamicIndexAsync(string archiveName, CancellationToken ct = default) =>
-        DynamicIndex.Parse(await DownloadAsync(archiveName, ct));
-
-    /// <summary>Fetches, decodes and verifies one chunk.</summary>
-    public async Task<byte[]> GetChunkAsync(ReadOnlyMemory<byte> digest, CancellationToken ct = default)
+    /// <summary>Fetches, decodes and verifies one chunk. <paramref name="key"/> is given exactly when the archive is encrypted.</summary>
+    public async Task<byte[]> GetChunkAsync(ReadOnlyMemory<byte> digest, CryptKey? key = null, CancellationToken ct = default)
     {
         string hex = Convert.ToHexStringLower(digest.Span);
         using var response = await SendAsync(new HttpRequestMessage(HttpMethod.Get, "chunk" + Query(("digest", hex))), ct);
         var blob = await response.Content.ReadAsByteArrayAsync(ct);
-        var data = DataBlob.Decode(blob);
-        if (!SHA256.HashData(data).AsSpan().SequenceEqual(digest.Span))
+        var data = DataBlob.Decode(blob, key: key);
+        if (!(key?.ComputeDigest(data) ?? SHA256.HashData(data)).AsSpan().SequenceEqual(digest.Span))
             throw new InvalidDataException($"Chunk {hex[..12]} failed its checksum.");
         return data;
     }

@@ -25,6 +25,7 @@ public sealed record SnapshotItem(SnapshotInfo Snapshot)
 {
     public string Label => Snapshot.Time.LocalDateTime.ToString("g")
         + (Snapshot.Size is { } s ? $"  ·  {Format.Bytes(s)}" : "")
+        + (Snapshot.Files?.Any(f => f.CryptMode == CryptModes.Encrypt) == true ? "  ·  encrypted" : "")
         + (Snapshot.Verification?.State is "failed" ? "  ·  verify failed" : "");
 }
 
@@ -120,7 +121,7 @@ public sealed partial class RestorePage : Page
         if (_reader is not null || _snapshot is not { } snapshot || _snapshotEndpoint is not { } ep || _archive is not { } archive) return _reader;
         if (_browser is null)
         {
-            var opened = await SnapshotBrowser.OpenAsync(ep, snapshot, ct);
+            var opened = await SnapshotBrowser.OpenAsync(ep, snapshot, KeyStore.Load, ct);
             if (_snapshot != snapshot || _browser is not null)
             {
                 await opened.DisposeAsync();   // another snapshot was chosen meanwhile
@@ -254,7 +255,7 @@ public sealed partial class RestorePage : Page
         try
         {
             var snapshot = new SnapshotRef(s.Snapshot.BackupType, s.Snapshot.BackupId, s.Snapshot.BackupTime);
-            var browser = await SnapshotBrowser.OpenAsync(ep, snapshot, ct);
+            var browser = await SnapshotBrowser.OpenAsync(ep, snapshot, KeyStore.Load, ct);
             if (ct.IsCancellationRequested) { await browser.DisposeAsync(); return; }
             _browser = browser;
             _snapshot = snapshot;

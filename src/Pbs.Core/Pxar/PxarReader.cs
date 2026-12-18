@@ -87,10 +87,14 @@ public sealed class PxarReader(IRandomReader source, IRandomReader? payload = nu
             long offset = (long)BinaryPrimitives.ReadUInt64LittleEndian(item[8..]);
             long size = (long)BinaryPrimitives.ReadUInt64LittleEndian(item[16..]);
             long start = goodbyeStart - offset;
-            // Every child must lie inside this directory, before its goodbye table.
-            if (offset <= 0 || size <= 0 || start < dir.Start || size > goodbyeStart - start)
+            // Every child must lie inside this directory, before its goodbye table. One exception: for a file in a split
+            // archive, proxmox-backup-client also counts the contents, which are in the payload archive.
+            if (offset <= 0 || size <= 0 || start < dir.Start || start >= goodbyeStart)
                 throw new InvalidDataException($"Corrupt goodbye table in '{dir.Path}'.");
-            result.Add(await ReadEntryAsync(start, start + size, dir.Path, ct));
+            bool beyond = size > goodbyeStart - start;
+            var entry = await ReadEntryAsync(start, beyond ? goodbyeStart : start + size, dir.Path, ct);
+            if (beyond && !entry.InPayloadArchive) throw new InvalidDataException($"Corrupt goodbye table in '{dir.Path}'.");
+            result.Add(entry);
         }
         result.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
         return result;

@@ -54,7 +54,7 @@ public sealed record AppendIndexRequest(int Wid, List<string> DigestList, List<u
 
 public sealed record CloseIndexRequest(int Wid, ulong ChunkCount, ulong Size, string Csum);
 
-public sealed record ManifestFile(string Filename, string CryptMode, ulong Size, string Csum);
+public sealed record ManifestFile(string Filename, string? CryptMode, ulong Size, string Csum);
 
 /// <summary>index.json.blob — the snapshot manifest.</summary>
 public sealed record BackupManifest(

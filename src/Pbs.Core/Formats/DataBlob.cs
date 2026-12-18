@@ -7,11 +7,13 @@ namespace Pbs.Core.Formats;
 
 /// <summary>
 /// PBS data blob: 8-byte magic, CRC32 (IEEE, little endian) of the payload, payload.
-/// Payload is either raw or a single zstd frame. Encrypted blobs are recognised but not supported.
+/// Payload is either raw or a single zstd frame. In an encrypted blob a 16-byte IV and a 16-byte tag come
+/// before the payload; the CRC covers the encrypted payload only.
 /// </summary>
 public static class DataBlob
 {
     public const int HeaderSize = 12;
+    public const int EncryptedHeaderSize = HeaderSize + CryptKey.IvSize + CryptKey.TagSize;
     /// <summary>zstd level used for chunks: matches proxmox-backup-client (fast, good ratio).</summary>
     public const int CompressionLevel = 1;
 
@@ -20,8 +22,8 @@ public static class DataBlob
     public static ReadOnlySpan<byte> EncryptedMagic => [123, 103, 133, 190, 34, 45, 76, 240];
     public static ReadOnlySpan<byte> EncryptedCompressedMagic => [230, 89, 27, 191, 11, 191, 216, 11];
 
-    /// <summary>Encodes data as a blob, compressing when that makes it smaller.</summary>
-    public static byte[] Encode(ReadOnlySpan<byte> data, bool compress = true)
+    /// <summary>Encodes data as a blob, compressing when that makes it smaller and encrypting when there is a key.</summary>
+    public static byte[] Encode(ReadOnlySpan<byte> data, bool compress = true, CryptKey? key = null)
     {
         if (compress && data.Length > 0)
         {
@@ -32,7 +34,9 @@ public static class DataBlob
                 if (ZstandardEncoder.TryCompress(data, scratch, out int written, CompressionLevel, 0)
                     && written < data.Length)
                 {
-                    return Build(CompressedMagic, scratch.AsSpan(0, written));
+                    return key is null
+                        ? Build(CompressedMagic, scratch.AsSpan(0, written))
+                        : BuildEncrypted(EncryptedCompressedMagic, scratch.AsSpan(0, written), key);
                 }
             }
             finally
@@ -40,7 +44,17 @@ public static class DataBlob
                 ArrayPool<byte>.Shared.Return(scratch);
             }
         }
-        return Build(UncompressedMagic, data);
+        return key is null ? Build(UncompressedMagic, data) : BuildEncrypted(EncryptedMagic, data, key);
+    }
+
+    private static byte[] BuildEncrypted(ReadOnlySpan<byte> magic, ReadOnlySpan<byte> payload, CryptKey key)
+    {
+        var blob = GC.AllocateUninitializedArray<byte>(EncryptedHeaderSize + payload.Length);
+        magic.CopyTo(blob);
+        var encrypted = blob.AsSpan(EncryptedHeaderSize);
+        key.Encrypt(payload, blob.AsSpan(HeaderSize, CryptKey.IvSize), blob.AsSpan(HeaderSize + CryptKey.IvSize, CryptKey.TagSize), encrypted);
+        BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(8), Crc32.HashToUInt32(encrypted));
+        return blob;
     }
 
     private static byte[] Build(ReadOnlySpan<byte> magic, ReadOnlySpan<byte> payload)
@@ -52,22 +66,33 @@ public static class DataBlob
         return blob;
     }
 
-    /// <summary>Decodes a blob and verifies its CRC. <paramref name="maxSize"/> bounds decompression.</summary>
-    public static byte[] Decode(ReadOnlySpan<byte> blob, int maxSize = 64 * 1024 * 1024)
+    /// <summary>
+    /// Decodes a blob and verifies its CRC. <paramref name="maxSize"/> bounds decompression. With a key the blob must
+    /// be encrypted, without one it must not be: like the official client, never take one for the other.
+    /// </summary>
+    public static byte[] Decode(ReadOnlySpan<byte> blob, int maxSize = 64 * 1024 * 1024, CryptKey? key = null)
     {
         if (blob.Length < HeaderSize)
             throw new InvalidDataException($"Blob too short ({blob.Length} bytes).");
 
         ReadOnlySpan<byte> magic = blob[..8];
-        ReadOnlySpan<byte> payload = blob[HeaderSize..];
-
-        if (magic.SequenceEqual(EncryptedMagic) || magic.SequenceEqual(EncryptedCompressedMagic))
-            throw new NotSupportedException("This snapshot is encrypted. Encrypted backups are not supported.");
+        bool encrypted = magic.SequenceEqual(EncryptedMagic) || magic.SequenceEqual(EncryptedCompressedMagic);
+        if (encrypted && key is null) throw new InvalidDataException("The data is encrypted, and no key was given.");
+        if (!encrypted && key is not null) throw new InvalidDataException("The data is not encrypted, but it should be.");
+        int header = encrypted ? EncryptedHeaderSize : HeaderSize;
+        if (blob.Length < header) throw new InvalidDataException($"Blob too short ({blob.Length} bytes).");
+        ReadOnlySpan<byte> payload = blob[header..];
 
         uint expected = BinaryPrimitives.ReadUInt32LittleEndian(blob[8..12]);
         uint actual = Crc32.HashToUInt32(payload);
         if (expected != actual)
             throw new InvalidDataException($"Blob CRC mismatch (expected {expected:x8}, got {actual:x8}).");
+
+        if (encrypted)
+        {
+            byte[] plain = key!.Decrypt(payload, blob.Slice(HeaderSize, CryptKey.IvSize), blob.Slice(HeaderSize + CryptKey.IvSize, CryptKey.TagSize));
+            return magic.SequenceEqual(EncryptedCompressedMagic) ? Decompress(plain, maxSize) : plain;
+        }
 
         if (magic.SequenceEqual(UncompressedMagic))
             return payload.ToArray();

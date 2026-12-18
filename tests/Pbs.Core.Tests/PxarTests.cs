@@ -224,6 +224,44 @@ public sealed class PxarTests
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => metaOnly.CopyPayloadAsync(a, Stream.Null, null, CancellationToken.None));
     }
 
+    /// <summary>
+    /// In a split archive, proxmox-backup-client adds a file's contents to its size in the goodbye table, although
+    /// they are in the payload archive. The sum can point beyond the table, which is no corruption.
+    /// </summary>
+    [TestMethod]
+    public async Task SplitArchive_OfTheOfficialClient()
+    {
+        var meta = new MemoryStream();
+        var payload = new MemoryStream();
+        var enc = new PxarEncoder(b => meta.Write(b), Dir, b => payload.Write(b));
+        var data = Encoding.UTF8.GetBytes(new string('y', 5000));
+        enc.BeginFile("c.dat", File(), (ulong)data.Length);
+        enc.WritePayload(data);
+        enc.EndFile();
+        enc.BeginDirectory("docs", Dir);
+        enc.EndDirectory();
+        enc.Finish();
+
+        byte[] archive = meta.ToArray();
+        PxarReader Read() => new(new MemoryReader(archive), new MemoryReader(payload.ToArray()));
+        var entries = await Read().ListAsync(await Read().GetRootAsync());
+        int table = FindHeader(archive, PxarFormat.Goodbye, 16 + 3 * PxarFormat.GoodbyeItemSize);
+        int SizeField(PxarEntry e) => Enumerable.Range(0, 2).Select(i => table + PxarFormat.HeaderSize + i * PxarFormat.GoodbyeItemSize)
+            .Single(item => BitConverter.ToInt64(archive, item + 8) == table - e.Start) + 16;
+
+        var file = entries.Single(e => e.Name == "c.dat");
+        BitConverter.TryWriteBytes(archive.AsSpan(SizeField(file)), file.End - file.Start + data.Length);
+        var found = await Read().LookupAsync("/c.dat");
+        var ms = new MemoryStream();
+        await Read().CopyPayloadAsync(found!, ms, null, CancellationToken.None);
+        CollectionAssert.AreEqual(data, ms.ToArray());
+
+        // For anything else a size beyond the table is still corruption.
+        var docs = entries.Single(e => e.Name == "docs");
+        BitConverter.TryWriteBytes(archive.AsSpan(SizeField(docs)), docs.End - docs.Start + 5000);
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(async () => await Read().ListAsync(await Read().GetRootAsync()));
+    }
+
     [TestMethod]
     public async Task UploadThrottle_HoldsTheRate()
     {

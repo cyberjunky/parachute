@@ -2,6 +2,21 @@
 
 All notable changes to Parachute are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.8] - 2026-12-18
+
+### Added
+
+- *Settings → Encryption*: backups can be encrypted on your computer before they are sent (off by default). Snapshots, keys and key files are compatible with `proxmox-backup-client`: each can restore what the other made.
+- Encrypted snapshots can be restored, also those made by `proxmox-backup-client`, after importing the key file. The snapshot list shows which ones are encrypted.
+
+### Changed
+
+- The indexes of a snapshot are checked against its manifest before they are used, as the official client does.
+
+### Fixed
+
+- Snapshots that `proxmox-backup-client` made with `--change-detection-mode metadata` or `data` could not be browsed or restored: "Corrupt goodbye table".
+
 ## [1.1.7] - 2026-12-15
 
 ### Fixed
@@ -110,6 +125,8 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 
 - First version in this repository: backup jobs with Volume Shadow Copy, scheduling, restore, the notification area icon and the MSIX package.
 
+[1.1.8]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.8
+[1.1.7]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.7
 [1.1.6]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.6
 [1.1.5]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.5
 [1.1.4]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.4

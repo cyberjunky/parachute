@@ -28,6 +28,23 @@
         </Grid>
       </Border>
 
+      <TextBlock Text="Encryption" Style="{StaticResource SectionHeaderStyle}" />
+      <Border Style="{StaticResource CardStyle}">
+        <StackPanel Spacing="12">
+          <ToggleSwitch x:Name="EncryptSwitch" Header="Encrypt backups on this computer" Toggled="OnEncryptToggled" />
+          <TextBlock Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,-6,0,0"
+                     Text="Applies to all jobs from their next run on. The server then only stores data it cannot read, and its web interface can no longer show the files. After turning this on or off, or changing the key, the next backup of each job uploads everything again." />
+          <ComboBox x:Name="KeyBox" Header="Key for new backups" MinWidth="280" SelectionChanged="OnKeyChanged" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="Create key…" Click="OnCreateKey" />
+            <Button Content="Import key…" Click="OnImportKey" />
+            <Button x:Name="ExportKeyButton" Content="Save a copy of the key…" Click="OnExportKey" />
+          </StackPanel>
+          <TextBlock Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
+                     Text="Without the key, encrypted backups cannot be restored. Keep a copy of the key file somewhere other than this computer. Key files work with proxmox-backup-client too. Older keys stay here, so older backups can still be restored." />
+        </StackPanel>
+      </Border>
+
       <TextBlock Text="Notification area" Style="{StaticResource SectionHeaderStyle}" />
       <Border Style="{StaticResource CardStyle}">
         <StackPanel Spacing="12">

@@ -20,6 +20,7 @@ public sealed class RemoteArchive : IRandomReader
 {
     private readonly BackupReaderSession _session;
     private readonly DynamicIndex _index;
+    private readonly CryptKey? _key;
     private readonly int _capacity;
     private readonly int _readAhead;
     private readonly ConcurrentDictionary<int, Lazy<Task<byte[]>>> _inflight = new();
@@ -29,10 +30,11 @@ public sealed class RemoteArchive : IRandomReader
     private int _lastChunk = -1;
     private long _downloaded;
 
-    public RemoteArchive(BackupReaderSession session, DynamicIndex index, int cacheChunks = 24, int readAhead = 4)
+    public RemoteArchive(BackupReaderSession session, DynamicIndex index, CryptKey? key = null, int cacheChunks = 24, int readAhead = 4)
     {
         _session = session;
         _index = index;
+        _key = key;
         _capacity = Math.Max(4, cacheChunks);
         _readAhead = readAhead;
     }
@@ -94,7 +96,7 @@ public sealed class RemoteArchive : IRandomReader
     {
         try
         {
-            byte[] data = await _session.GetChunkAsync(_index.Digest(i).ToArray());
+            byte[] data = await _session.GetChunkAsync(_index.Digest(i).ToArray(), _key);
             long expected = _index.ChunkEnd(i) - _index.ChunkStart(i);
             if (data.Length != expected)
                 throw new InvalidDataException($"Chunk {i} has {data.Length} bytes, index says {expected}.");

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Pbs.Core.Backup;
+using Pbs.Core.Formats;
 using Pbs.Core.Logging;
 using Pbs.Core.Protocol;
 using Pbs.Core.Restore;
@@ -10,7 +11,7 @@ namespace Pbs.Core.Tests;
 /// End-to-end tests against a real Proxmox Backup Server. Skipped unless these environment variables are set:
 /// PBS_TEST_HOST, PBS_TEST_TOKEN_ID, PBS_TEST_SECRET, PBS_TEST_DATASTORE
 /// and optionally PBS_TEST_PORT, PBS_TEST_NAMESPACE, PBS_TEST_FINGERPRINT.
-/// Snapshots are written to the group host/pbs-client-test and deleted afterwards.
+/// Snapshots are written to the groups host/pbs-client-test and host/pbs-client-test-encrypted and deleted afterwards.
 /// </summary>
 [TestClass]
 [DoNotParallelize]
@@ -131,7 +132,7 @@ public sealed class ServerIntegrationTests
             Assert.AreEqual(10L, catalog.First(c => c.Text == "small.txt").Size);
 
             // Browse.
-            await using var browser = await SnapshotBrowser.OpenAsync(ep, new SnapshotRef(BackupType.Host, BackupId, third.SnapshotTime!.Value), ct);
+            await using var browser = await SnapshotBrowser.OpenAsync(ep, new SnapshotRef(BackupType.Host, BackupId, third.SnapshotTime!.Value), _ => null, ct);
             Assert.AreEqual(BackupEngine.MetadataArchiveName, browser.Archives[0]);
             var reader = await browser.GetReaderAsync(BackupEngine.MetadataArchiveName, ct);
             var sourceEntry = await reader.LookupAsync(archivePath, ct);
@@ -167,6 +168,81 @@ public sealed class ServerIntegrationTests
                 Directory.Delete(root, true);
             }
             catch (IOException) { }
+        }
+    }
+
+    [TestMethod]
+    public async Task Encrypted_Backup_Restore_RoundTrip()
+    {
+        var ep = RequireEndpoint();
+        var ct = TestContext.CancellationToken;
+        const string id = BackupId + "-encrypted";
+        string root = Path.Combine(Path.GetTempPath(), "pbs-it-" + Guid.NewGuid().ToString("N")[..8]);
+        string source = Path.Combine(root, "source");
+        Directory.CreateDirectory(source);
+        var random = new byte[6 * 1024 * 1024];
+        new Random(7).NextBytes(random);
+        File.WriteAllBytes(Path.Combine(source, "random.bin"), random);
+        File.WriteAllText(Path.Combine(source, "text.txt"), string.Concat(Enumerable.Repeat("compressible ", 50_000)));
+
+        CryptKey key = CryptKey.Generate(), other = CryptKey.Generate();
+        var created = new List<long>();
+        using var api = new PbsApiClient(ep);
+        async Task<BackupResult> BackUpAsync(CryptKey? with)
+        {
+            if (created.Count > 0) await Task.Delay(1100, ct);   // one snapshot per second
+            var result = await BackupEngine.RunAsync(
+                new BackupRequest(ep, id, [source], [], UseVss: false, UseDefaultExcludes: false, VerifyAfterBackup: true, Key: with), Log, null, ct);
+            Assert.AreEqual(RunOutcome.Success, result.Outcome, result.Error);
+            created.Add(result.SnapshotTime!.Value);
+            return result;
+        }
+        async Task CheckAsync(BackupResult backup, CryptKey? with)
+        {
+            string target = Path.Combine(root, Guid.NewGuid().ToString("N"));
+            await using var browser = await SnapshotBrowser.OpenAsync(ep, new SnapshotRef(BackupType.Host, id, backup.SnapshotTime!.Value),
+                fp => fp == with?.Fingerprint ? with : null, ct);
+            var reader = await browser.GetReaderAsync(BackupEngine.MetadataArchiveName, ct);
+            var entry = await reader.LookupAsync("/" + source[0] + "/" + source[3..].Replace('\\', '/'), ct);
+            var result = await RestoreEngine.RunAsync(browser, [new RestoreItem(BackupEngine.MetadataArchiveName, entry!)], target, OverwriteMode.Overwrite, Log, null, ct);
+            Assert.AreEqual(RunOutcome.Success, result.Outcome, result.Error);
+            foreach (var file in Directory.GetFiles(source))
+                CollectionAssert.AreEqual(File.ReadAllBytes(file), File.ReadAllBytes(Path.Combine(target, "source", Path.GetFileName(file))), file);
+        }
+
+        try
+        {
+            var plain = await BackUpAsync(null);
+            var first = await BackUpAsync(key);
+            Assert.AreEqual(0L, first.Final.FilesUnchanged, "unencrypted chunks must not end up in an encrypted snapshot");
+            Assert.AreEqual(0L, first.Final.ChunksReused);
+            var second = await BackUpAsync(key);
+            Assert.AreEqual(2L, second.Final.FilesUnchanged, "with the same key, unchanged files are not read again");
+            var otherKey = await BackUpAsync(other);
+            Assert.AreEqual(0L, otherKey.Final.ChunksReused, "chunks of another key must not be reused");
+            var plainAgain = await BackUpAsync(null);
+            Assert.AreEqual(0L, plainAgain.Final.FilesUnchanged, "encrypted chunks must not end up in an unencrypted snapshot");
+
+            await CheckAsync(plain, null);
+            await CheckAsync(first, key);
+            await CheckAsync(second, key);
+            await CheckAsync(otherKey, other);
+            await CheckAsync(plainAgain, null);
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => CheckAsync(first, other));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => CheckAsync(first, null));
+
+            var info = (await api.ListSnapshotsAsync(ep.Datastore, ep.Namespace, BackupType.Host, id, ct)).First(s => s.BackupTime == second.SnapshotTime);
+            Assert.AreEqual("encrypt", info.Files!.First(f => f.Filename == BackupEngine.PayloadArchiveName).CryptMode);
+            Assert.AreEqual("ok", info.Verification?.State);
+        }
+        finally
+        {
+            foreach (var t in created)
+            {
+                try { await api.DeleteSnapshotAsync(ep.Datastore, ep.Namespace, BackupType.Host, id, t, CancellationToken.None); }
+                catch (Exception ex) { TestContext.WriteLine($"cleanup: {ex.Message}"); }
+            }
+            try { Directory.Delete(root, true); } catch (IOException) { }
         }
     }
 }

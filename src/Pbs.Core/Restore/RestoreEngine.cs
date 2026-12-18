@@ -21,11 +21,15 @@ public sealed record SnapshotRef(string BackupType, string BackupId, long Backup
 public sealed class SnapshotBrowser : IAsyncDisposable
 {
     private readonly BackupReaderSession _session;
+    private readonly BackupManifest _manifest;
+    private readonly CryptKey? _key;
     private readonly Dictionary<string, PxarReader> _readers = new(StringComparer.Ordinal);
 
-    private SnapshotBrowser(BackupReaderSession session, SnapshotRef snapshot, List<string> archives)
+    private SnapshotBrowser(BackupReaderSession session, BackupManifest manifest, CryptKey? key, SnapshotRef snapshot, List<string> archives)
     {
         _session = session;
+        _manifest = manifest;
+        _key = key;
         Snapshot = snapshot;
         Archives = archives;
     }
@@ -38,14 +42,22 @@ public sealed class SnapshotBrowser : IAsyncDisposable
     /// </summary>
     public IReadOnlyList<string> Archives { get; }
 
-    public static async Task<SnapshotBrowser> OpenAsync(PbsEndpoint ep, SnapshotRef snapshot, CancellationToken ct = default)
+    /// <summary>
+    /// Opens a snapshot. <paramref name="findKey"/> gives the encryption key with a fingerprint, or null when there is
+    /// none; it is only asked when the snapshot was made with a key.
+    /// </summary>
+    public static async Task<SnapshotBrowser> OpenAsync(PbsEndpoint ep, SnapshotRef snapshot, Func<string, CryptKey?> findKey, CancellationToken ct = default)
     {
         var session = await BackupReaderSession.OpenAsync(ep, snapshot.BackupType, snapshot.BackupId, snapshot.BackupTime, ct);
         try
         {
             var manifest = await session.DownloadManifestAsync(ct);
-            if (manifest.Files.Any(f => f.CryptMode is "encrypt"))
-                throw new NotSupportedException("This snapshot is encrypted. Encrypted backups are not supported.");
+            string? fingerprint = manifest.KeyFingerprint();
+            var key = fingerprint is null ? null : findKey(fingerprint);
+            if (key is not null) manifest.VerifySignature(key);
+            else if (manifest.Files.Any(f => f.IsEncrypted()))
+                throw new InvalidOperationException("This snapshot is encrypted and its key is not on this computer. Import the key file in Settings → Encryption. "
+                    + (fingerprint is null ? "The snapshot does not say which key it needs." : $"It needs the key {CryptKey.ShortFingerprint(fingerprint)}."));
             var names = manifest.Files.Select(f => f.Filename).ToHashSet(StringComparer.Ordinal);
             var archives = names
                 .Where(n => n.EndsWith(".pxar.didx", StringComparison.Ordinal)
@@ -55,7 +67,7 @@ public sealed class SnapshotBrowser : IAsyncDisposable
                 .ToList();
             if (archives.Count == 0)
                 throw new NotSupportedException("This snapshot contains no file archive (it may be a VM or container image).");
-            return new SnapshotBrowser(session, snapshot, archives);
+            return new SnapshotBrowser(session, manifest, key, snapshot, archives);
         }
         catch
         {
@@ -67,19 +79,22 @@ public sealed class SnapshotBrowser : IAsyncDisposable
     public async Task<PxarReader> GetReaderAsync(string archive, CancellationToken ct = default)
     {
         if (_readers.TryGetValue(archive, out var r)) return r;
-        var index = await _session.DownloadDynamicIndexAsync(archive, ct);
+        var index = await _session.DownloadDynamicIndexAsync(_manifest, archive, ct);
         if (archive.EndsWith(".mpxar.didx", StringComparison.Ordinal))
         {
-            var payload = await _session.DownloadDynamicIndexAsync(PayloadName(archive), ct);
-            r = new PxarReader(new RemoteArchive(_session, index), new RemoteArchive(_session, payload));
+            var payload = await _session.DownloadDynamicIndexAsync(_manifest, PayloadName(archive), ct);
+            r = new PxarReader(new RemoteArchive(_session, index, KeyFor(archive)), new RemoteArchive(_session, payload, KeyFor(PayloadName(archive))));
         }
         else
         {
-            r = new PxarReader(new RemoteArchive(_session, index));
+            r = new PxarReader(new RemoteArchive(_session, index, KeyFor(archive)));
         }
         _readers[archive] = r;
         return r;
     }
+
+    private CryptKey? KeyFor(string archive) =>
+        _manifest.Files.First(f => f.Filename == archive).IsEncrypted() ? _key : null;
 
     /// <summary>files.mpxar.didx → files.ppxar.didx</summary>
     public static string PayloadName(string metadataArchive) =>

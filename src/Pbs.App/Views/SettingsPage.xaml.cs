@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Navigation;
 using Pbs.App.Helpers;
 using Pbs.App.Services;
 using Pbs.Core.Config;
+using Pbs.Core.Formats;
 
 namespace Pbs.App.Views;
 
@@ -36,6 +37,7 @@ public sealed partial class SettingsPage : Page
         DetailedLogsSwitch.IsOn = s.DetailedLogs;
         UpdatesSwitch.IsOn = s.CheckForUpdates;
         SignInSwitch.IsOn = SignInTask.IsEnabled();
+        ShowEncryption();
         _loading = false;
         UpdateService();
         ShowLastCheck();
@@ -132,6 +134,83 @@ public sealed partial class SettingsPage : Page
         if (!double.IsNaN(LogDaysBox.Value)) s.LogRetentionDays = Math.Clamp((int)LogDaysBox.Value, 7, 3650);
         try { await App.SaveConfigAsync(); }
         catch (Exception ex) { App.MainWindow!.ShowError("Settings could not be saved", ex.Message); }
+    }
+
+    // ---------------------------------------------------------------- encryption
+
+    private List<string> _keys = [];   // fingerprints, in the order of KeyBox
+
+    private void ShowEncryption()
+    {
+        bool loading = _loading;
+        _loading = true;
+        var s = App.Config.Settings;
+        try { _keys = KeyStore.List(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _keys = []; }
+        EncryptSwitch.IsOn = s.EncryptBackups;
+        KeyBox.ItemsSource = _keys.Select(CryptKey.ShortFingerprint).ToList();
+        KeyBox.SelectedIndex = s.EncryptionKey is { } used ? _keys.IndexOf(used) : -1;
+        KeyBox.PlaceholderText = s.EncryptionKey is { } missing ? $"{CryptKey.ShortFingerprint(missing)} is not on this computer" : "No key";
+        KeyBox.Visibility = _keys.Count > 0 || s.EncryptionKey is not null ? Visibility.Visible : Visibility.Collapsed;
+        ExportKeyButton.IsEnabled = KeyBox.SelectedIndex >= 0;
+        _loading = loading;
+    }
+
+    /// <summary>Runs a change of the encryption settings, saves it and shows the result; a failure changes nothing.</summary>
+    private async Task ChangeEncryptionAsync(Func<AppSettings, Task> change)
+    {
+        var s = App.Config.Settings;
+        var before = (s.EncryptBackups, s.EncryptionKey);
+        try
+        {
+            await change(s);
+            if (before != (s.EncryptBackups, s.EncryptionKey)) await App.SaveConfigAsync();
+        }
+        catch (Exception ex)
+        {
+            (s.EncryptBackups, s.EncryptionKey) = before;
+            await Ui.MessageAsync("The encryption settings could not be changed", ex.Message);
+        }
+        ShowEncryption();
+    }
+
+    private async void OnEncryptToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool on = EncryptSwitch.IsOn;
+        await ChangeEncryptionAsync(async s =>
+        {
+            if (on && (s.EncryptionKey is null || !_keys.Contains(s.EncryptionKey)))
+                s.EncryptionKey = await EncryptionDialogs.FirstKeyAsync() ?? s.EncryptionKey;
+            s.EncryptBackups = on && s.EncryptionKey is { } fp && KeyStore.Load(fp) is not null;
+        });
+    }
+
+    private async void OnKeyChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || KeyBox.SelectedIndex < 0) return;
+        string chosen = _keys[KeyBox.SelectedIndex];
+        await ChangeEncryptionAsync(s => { s.EncryptionKey = chosen; return Task.CompletedTask; });
+    }
+
+    private async void OnCreateKey(object sender, RoutedEventArgs e) =>
+        await ChangeEncryptionAsync(async s => s.EncryptionKey = await EncryptionDialogs.CreateAsync() ?? s.EncryptionKey);
+
+    private async void OnImportKey(object sender, RoutedEventArgs e) =>
+        await ChangeEncryptionAsync(async s =>
+        {
+            if (await EncryptionDialogs.ImportAsync() is not { } imported) return;
+            // It may only be needed to restore older backups, so a key that is in use is not replaced.
+            s.EncryptionKey ??= imported;
+            App.MainWindow!.ShowInfo(InfoBarSeverity.Success, "", $"The key {CryptKey.ShortFingerprint(imported)} was imported. Backups made with it can now be restored.");
+        });
+
+    private async void OnExportKey(object sender, RoutedEventArgs e)
+    {
+        if (KeyBox.SelectedIndex < 0) return;
+        string fingerprint = _keys[KeyBox.SelectedIndex];
+        try { await EncryptionDialogs.ExportAsync(fingerprint); }
+        catch (Exception ex) { await Ui.MessageAsync("The key file could not be saved", ex.Message); }
     }
 
     private void ShowLastCheck() =>

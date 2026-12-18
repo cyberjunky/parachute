@@ -27,7 +27,7 @@ internal sealed class SessionChunks
 
 /// <summary>
 /// Turns a byte stream into a PBS dynamic index: content-defined chunking, SHA-256,
-/// parallel zstd + upload over the multiplexed HTTP/2 session, and in-order index appends.
+/// parallel zstd (+ encryption) + upload over the multiplexed HTTP/2 session, and in-order index appends.
 /// <see cref="Write"/> is synchronous and applies back-pressure when too many uploads are in flight.
 /// </summary>
 internal sealed class ChunkStream : IAsyncDisposable
@@ -38,6 +38,7 @@ internal sealed class ChunkStream : IAsyncDisposable
     private readonly SessionChunks _chunks;
     private readonly BackupStats _stats;
     private readonly UploadThrottle? _throttle;
+    private readonly CryptKey? _key;
     private readonly CancellationToken _ct;
     private readonly Chunker _chunker = new();
     private readonly byte[] _buffer;
@@ -54,12 +55,13 @@ internal sealed class ChunkStream : IAsyncDisposable
     private int _wid;
 
     private ChunkStream(BackupWriterSession session, SessionChunks chunks, BackupStats stats, int wid, string archiveName,
-        int maxInflight, UploadThrottle? throttle, CancellationToken ct)
+        int maxInflight, UploadThrottle? throttle, CryptKey? key, CancellationToken ct)
     {
         _session = session;
         _chunks = chunks;
         _stats = stats;
         _throttle = throttle;
+        _key = key;
         _wid = wid;
         ArchiveName = archiveName;
         _ct = ct;
@@ -72,10 +74,10 @@ internal sealed class ChunkStream : IAsyncDisposable
     public ulong Size => _offset + (ulong)_fill;
 
     public static async Task<ChunkStream> CreateAsync(BackupWriterSession session, SessionChunks chunks, BackupStats stats,
-        string archiveName, int maxInflight, UploadThrottle? throttle, CancellationToken ct)
+        string archiveName, int maxInflight, UploadThrottle? throttle, CryptKey? key, CancellationToken ct)
     {
         int wid = await session.CreateDynamicIndexAsync(archiveName, ct);
-        return new ChunkStream(session, chunks, stats, wid, archiveName, maxInflight, throttle, ct);
+        return new ChunkStream(session, chunks, stats, wid, archiveName, maxInflight, throttle, key, ct);
     }
 
     /// <summary>
@@ -126,7 +128,7 @@ internal sealed class ChunkStream : IAsyncDisposable
     {
         if (_fill == 0) return;
         ReadOnlySpan<byte> chunk = _buffer.AsSpan(0, _fill);
-        byte[] digest = SHA256.HashData(chunk);
+        byte[] digest = _key?.ComputeDigest(chunk) ?? SHA256.HashData(chunk);
         string hex = Convert.ToHexStringLower(digest);
         int size = _fill;
 
@@ -155,7 +157,7 @@ internal sealed class ChunkStream : IAsyncDisposable
     {
         try
         {
-            byte[] blob = DataBlob.Encode(rented.AsSpan(0, size));
+            byte[] blob = DataBlob.Encode(rented.AsSpan(0, size), key: _key);
             if (_throttle is not null) await _throttle.WaitAsync(blob.Length, _ct);
             await _session.UploadChunkAsync(_wid, digest, blob, size, _ct);
             _stats.AddNew(size, blob.Length);
@@ -216,7 +218,7 @@ internal sealed class ChunkStream : IAsyncDisposable
         ThrowIfFaulted();
         string csum = _csum.FinishHex();
         await _session.CloseDynamicAsync(_wid, _count, _offset, csum, _ct);
-        return new ManifestFile(ArchiveName, "none", _offset, csum);
+        return new ManifestFile(ArchiveName, _key is null ? CryptModes.None : CryptModes.Encrypt, _offset, csum);
     }
 
     private void ThrowIfFaulted()

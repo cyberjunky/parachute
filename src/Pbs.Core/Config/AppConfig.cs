@@ -71,6 +71,10 @@ public sealed class AppSettings
     public int UploadConcurrency { get; set; } = 6;
     /// <summary>Upload speed limit in Mbit/s for all backups; 0 = no limit.</summary>
     public int UploadLimitMbps { get; set; }
+    /// <summary>New snapshots are encrypted on this computer with the key <see cref="EncryptionKey"/>.</summary>
+    public bool EncryptBackups { get; set; }
+    /// <summary>Fingerprint of the key for new backups. The key itself is in <see cref="KeyStore"/>.</summary>
+    public string? EncryptionKey { get; set; }
     /// <summary>Closing the window keeps the app in the notification area.</summary>
     public bool CloseToNotificationArea { get; set; } = true;
     /// <summary>Days to keep local run logs.</summary>

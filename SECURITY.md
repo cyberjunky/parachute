@@ -17,6 +17,8 @@ Only the latest release receives security fixes. Please update before reporting.
 ### What Parachute protects
 
 - **Token secrets** are encrypted with Windows DPAPI (machine scope) in `C:\ProgramData\Parachute\secrets\`. That folder, the configuration and the logs are readable only by Administrators and SYSTEM.
+- **Backups**, if you turn on *Settings → Encryption*, are encrypted on your computer with AES-256-GCM, the same way as `proxmox-backup-client`. The manifest is signed with the key, and Parachute checks that signature, the indexes and every chunk on restore. A backup fails rather than going out unencrypted when the key is missing.
+- **Encryption keys** are stored like the token secrets. Key files you save yourself are as safe as their password and the place you keep them.
 - **Server certificates** are checked by Windows, or pinned by their SHA-256 fingerprint for a self-signed server. A changed certificate is refused until you confirm it again.
 - **The data folder** is checked before the service or the elevated app uses it. If `C:\ProgramData\Parachute` existed before Parachute made it (owned by another user), or contains a junction or symbolic link, it is renamed to `Parachute.untrusted-<date>` and a new one is created. The service logs this in the Windows event log.
 - **The app and the service** talk over a local named pipe that only Administrators and SYSTEM can open. The service refuses to start its pipe if another process already owns the name, and the app only talks to a pipe served by the Parachute service process.
@@ -26,9 +28,10 @@ Only the latest release receives security fixes. Please update before reporting.
 
 ### What it does not do
 
-- Backups are **not encrypted client-side**. Anyone with access to the datastore can read them. Use PBS permissions to limit who can, and an encrypted datastore disk if needed.
+- Backups are **not encrypted by default**. Unless you turn on *Settings → Encryption*, anyone with access to the datastore can read them. Snapshots made before you turned it on stay readable.
+- Encryption does not hide the group name, backup times and sizes, and someone who controls the server can still delete snapshots or replace one with an older or an unencrypted one. The snapshot list shows which snapshots are encrypted.
 - **The signing certificate** is self-signed. Trusting `Parachute.cer` in *Trusted People* lets that computer install packages signed with this certificate's key, and nothing else. The key is created non-exportable and stays in the builder's own certificate store. Remove the certificate from *Trusted People* (`certlm.msc`) if you stop using Parachute.
-- An administrator on the Windows computer can read the token secret. Give the API token only the rights it needs (`DatastoreBackup` on its own datastore or namespace).
+- An administrator on the Windows computer can read the token secret and the encryption keys. Give the API token only the rights it needs (`DatastoreBackup` on its own datastore or namespace).
 
 ### Best Practices
 

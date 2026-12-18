@@ -17,6 +17,7 @@ It backs up files and folders to a PBS datastore and restores them again, with:
 - **Fast incremental backups.** Files whose size, modification time and attributes are unchanged since the previous snapshot are not read again. The snapshot refers to their stored data instead. This is the *metadata change detection* of the official client, in the same split-archive format (`.mpxar` + `.ppxar`).
 - **Volume Shadow Copy.** The backup is a consistent point-in-time copy, including files that are open or locked.
 - **Verification.** Optionally, the server checks every new snapshot right after the backup.
+- **Client-side encryption** (optional). Backups are encrypted on your computer before they are sent, in the format of the official client and with the same key files.
 - **Upload speed limit**, so the network stays usable during backups.
 - **Scheduled backups.** A Windows service runs the jobs, also when nobody is signed in.
 - **Browsing and restore.** You can restore single files, folders or whole drives, to their original location or to another folder.
@@ -167,6 +168,16 @@ Go to **Backup jobs → New job**.
 - **Detailed logs:** *Settings → Performance and logs → Detailed logs* adds DEBUG lines to the logs, such as every skipped link and the technical details of an error. Turn it on when you are looking for the cause of a problem.
 - **Upload speed limit:** *Settings → Performance and logs → Upload speed limit (Mbit/s)* caps the upload of every backup from the next run on. 0 means no limit.
 
+### Encrypt your backups
+
+Turn on *Settings → Encryption → Encrypt backups on this computer*. Parachute asks you to create a key, or to import one you already have. It applies to all jobs from their next run on.
+
+- **Keep a copy of the key file somewhere other than this computer.** Without the key nobody can restore the backups. Parachute only starts using a new key after it was saved to a file, optionally protected with a password. *Save a copy of the key…* makes another one.
+- **To restore on another computer,** import the key file there first. The snapshot list marks encrypted snapshots, and Parachute picks the right key by itself.
+- **The official client can use the same key file:** `proxmox-backup-client restore host/<name>/<time> files.pxar /target --keyfile key.json`. In the other direction, key files made with `proxmox-backup-client key create` can be imported, and encrypted file backups of the official client can be restored.
+- **The first backup after turning encryption on or off, or after changing the key, uploads everything again.** Encrypted data cannot share chunks with unencrypted data or with another key. Older snapshots stay as they are: encryption does not change what is already on the server.
+- **What the server can still see:** the group name, times, sizes and the names of the archives, but no file names or contents. Its web interface cannot show the files, and its verification checks that encrypted chunks are undamaged, not what is in them. Parachute checks the contents when it restores.
+
 Backups run in the service, so they continue when you close the app or sign out.
 
 ### Where things are stored
@@ -174,7 +185,7 @@ Backups run in the service, so they continue when you close the app or sign out.
 | What | Where |
 |---|---|
 | Jobs, servers, settings | `C:\ProgramData\Parachute\config.json` |
-| Token secrets (encrypted) | `C:\ProgramData\Parachute\secrets\` |
+| Token secrets and encryption keys (encrypted) | `C:\ProgramData\Parachute\secrets\` |
 | Run history and job state | `C:\ProgramData\Parachute\history.jsonl`, `state.json` |
 | Run logs | `C:\ProgramData\Parachute\logs\<yyyy-MM>\` (kept 90 days by default) |
 | Service events | Event Viewer → *Windows Logs → Application*, source `Parachute` |
@@ -189,7 +200,7 @@ With the MSIX package, Windows keeps the two per-user files in the package's own
 
 1. If it's on, turn off *Show in the notification area when I sign in* (*Settings*).
 2. Remove **Parachute** in *Settings → Apps*. Windows removes the backup service with it.
-3. Optionally, delete `C:\ProgramData\Parachute`, which holds your jobs, server settings, secrets and logs.
+3. Optionally, delete `C:\ProgramData\Parachute`, which holds your jobs, server settings, secrets, encryption keys and logs. If your backups are encrypted, make sure you have a copy of the key file first.
 
 Snapshots on the server are not touched. Remove them in the PBS web interface if you no longer need them.
 
@@ -202,6 +213,7 @@ Snapshots on the server are not touched. Remove them in the PBS web interface if
 | *The storage of datastore … is full* or *running out of space* | Remove old snapshots on the server (datastore → *Prune & GC Jobs*, or *Content*), then start garbage collection there. Garbage collection only frees data that has not been used for 24 hours, so it can take a day before all space is back. Snapshots that are kept are never affected. |
 | *The backup group on the server belongs to …* (PBS: *backup owner check failed*) | The group `host/<group name>` was created by another user or token, for example by an earlier backup with the user's own login. A token may only add snapshots to groups it owns. In the PBS web interface open the datastore, then *Content*, select the group, and use *Change Owner* to set it to the job's token. Or give the job a different backup group name. The job editor warns about this when you choose the destination. |
 | *Authentication failed: check the API token ID and secret* | The secret does not match. If you regenerated or recreated the token on the server, edit the server in the app and enter the new secret. |
+| *This snapshot is encrypted and its key is not on this computer* | Import the key file in *Settings → Encryption*. The message shows the start of the fingerprint of the key it needs. |
 | *The server certificate has changed* | The server got a new certificate. Check the new fingerprint on the PBS dashboard, then edit the server, test, and trust it again. |
 | *Backup service not installed / stopped* | Settings → Backup service → Install or Start. If it does not start, check Event Viewer (source `Parachute`). |
 | A job completes *with warnings* | Open the run in Activity. Usually some files could not be read; the log lists each one. If it says *Verification failed*, the server found damaged or missing chunks: check the datastore's disks, then run a new backup (it uploads the missing data again). |
@@ -211,7 +223,7 @@ Snapshots on the server are not touched. Remove them in the PBS web interface if
 ## Limitations
 
 - File-level backups of local NTFS/ReFS drives only. Network shares, VM images and block devices are not supported.
-- Client-side encryption is not supported. Encrypted snapshots cannot be restored with this client.
+- The official client's *master key* (`--master-pubkey`) and `sign-only` mode are not supported for new backups.
 - A file whose contents changed but whose size, modification time and attributes did not is treated as unchanged (as in the official client). Programs practically never do this, but tools that reset the modification time can. Turn off *Skip unchanged files* for a job if that matters.
 - ACLs, alternate data streams and extended attributes are not backed up. The modified time and the hidden/system/archive/read-only attributes are.
 - Symbolic links, junctions, Unix sockets and online-only (cloud placeholder) files are skipped.

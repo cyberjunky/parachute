@@ -51,6 +51,14 @@ public sealed class DynamicIndex
         return lo;
     }
 
+    /// <summary>The checksum the manifest has for this index, computed from its records.</summary>
+    public string ChecksumHex()
+    {
+        using var csum = new DynamicIndexChecksum();
+        for (int i = 0; i < Count; i++) csum.Add(_ends[i], Digest(i));
+        return csum.FinishHex();
+    }
+
     public static bool HasMagic(ReadOnlySpan<byte> data) => data.Length >= 8 && data[..8].SequenceEqual(Magic);
 
     public static DynamicIndex Parse(ReadOnlySpan<byte> data)

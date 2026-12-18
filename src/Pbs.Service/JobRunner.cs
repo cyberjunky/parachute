@@ -104,7 +104,8 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
                 var request = new BackupRequest(endpoint, job.BackupId, job.Sources, job.Excludes,
                     job.UseVss, job.UseDefaultExcludes, job.Retention, Math.Clamp(config.Settings.UploadConcurrency, 1, 32),
                     job.ReuseUnchangedFiles, job.VerifyAfterBackup, UploadThrottle.FromMegabits(config.Settings.UploadLimitMbps),
-                    StateStore.Load().GetValueOrDefault(job.Id)?.VerifyRate);
+                    StateStore.Load().GetValueOrDefault(job.Id)?.VerifyRate,
+                    KeyStore.ForBackup(config.Settings));
                 void Publish(BackupProgress p)
                 {
                     lock (_lock)

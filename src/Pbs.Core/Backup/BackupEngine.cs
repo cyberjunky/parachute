@@ -31,7 +31,8 @@ public sealed record BackupRequest(
     bool ReuseUnchangedFiles = true,
     bool VerifyAfterBackup = false,
     UploadThrottle? Throttle = null,
-    double? VerifyRate = null);   // bytes/s of the previous verification, to estimate the progress of the next
+    double? VerifyRate = null,    // bytes/s of the previous verification, to estimate the progress of the next
+    CryptKey? Key = null);        // encrypts the snapshot
 
 public enum RunOutcome { Success, Warning, Failed, Cancelled }
 
@@ -97,13 +98,24 @@ public static class BackupEngine
             if (request.Throttle is { } throttle)
                 log.Info($"Upload limited to {throttle.BytesPerSecond * 8 / 1_000_000.0:0.#} Mbit/s");
 
+            if (request.Key is { } used) log.Info($"Encrypting with key {CryptKey.ShortFingerprint(used.Fingerprint)}");
+
             storage = await StorageWatch.StartAsync(request.Endpoint, log, ct);
             if (storage.Space?.IsFull() == true) throw new IOException("The backup server's storage is full.");
 
             // The previous snapshot's indexes make its chunks known to this session (no re-upload).
             var chunks = new SessionChunks();
-            var prevPayload = await session.DownloadPreviousIndexAsync(PayloadArchiveName, ct);
-            var prevMetadata = await session.DownloadPreviousIndexAsync(MetadataArchiveName, ct);
+            var prevManifest = await session.DownloadPreviousManifestAsync(ct);
+            string? unusable = prevManifest is null ? null : WhyNotReusable(prevManifest, request.Key);
+            async Task<DynamicIndex?> PreviousIndexAsync(string name)
+            {
+                if (prevManifest is null || unusable is not null || !prevManifest.Files.Any(f => f.Filename == name)) return null;
+                if (await session.DownloadPreviousIndexAsync(name, ct) is not { } index) return null;
+                try { prevManifest.VerifyIndex(name, index); return index; }
+                catch (InvalidDataException ex) { log.Warning($"Previous snapshot: {ex.Message}"); return null; }
+            }
+            var prevPayload = await PreviousIndexAsync(PayloadArchiveName);
+            var prevMetadata = await PreviousIndexAsync(MetadataArchiveName);
             foreach (var index in new[] { prevPayload, prevMetadata })
                 if (index is not null)
                     for (int i = 0; i < index.Count; i++) chunks.AddKnown(index.DigestHex(i));
@@ -112,11 +124,15 @@ public static class BackupEngine
             {
                 stats.EstimatedTotal = prevPayload.Size;
                 if (request.ReuseUnchangedFiles)
-                    previous = await PreviousArchive.OpenAsync(request.Endpoint, session, request.BackupId, prevPayload, log, ct);
+                    previous = await PreviousArchive.OpenAsync(request.Endpoint, session, request.BackupId, prevManifest!, request.Key, prevPayload, log, ct);
                 if (previous is null)
                     log.Info("Reading all files (unchanged data is still not uploaded again)");
             }
-            else if (await session.DownloadPreviousIndexAsync(ArchiveName, ct) is { } legacy)
+            else if (unusable is not null)
+            {
+                log.Info($"The previous snapshot cannot be built on, because {unusable}: this run reads and uploads everything");
+            }
+            else if (await PreviousIndexAsync(ArchiveName) is { } legacy)
             {
                 for (int i = 0; i < legacy.Count; i++) chunks.AddKnown(legacy.DigestHex(i));
                 stats.EstimatedTotal = legacy.Size;
@@ -146,8 +162,8 @@ public static class BackupEngine
                 }
             }
 
-            await using var metadata = await ChunkStream.CreateAsync(session, chunks, stats, MetadataArchiveName, 2, request.Throttle, storage.UploadToken);
-            await using var payload = await ChunkStream.CreateAsync(session, chunks, stats, PayloadArchiveName, request.UploadConcurrency, request.Throttle, storage.UploadToken);
+            await using var metadata = await ChunkStream.CreateAsync(session, chunks, stats, MetadataArchiveName, 2, request.Throttle, request.Key, storage.UploadToken);
+            await using var payload = await ChunkStream.CreateAsync(session, chunks, stats, PayloadArchiveName, request.UploadConcurrency, request.Throttle, request.Key, storage.UploadToken);
 
             Phase("Backing up files");
             var walker = new ArchiveWalker(metadata, payload, previous, filter, map, stats, log, storage.UploadToken);
@@ -159,7 +175,7 @@ public static class BackupEngine
             Phase("Finishing upload");
             // Same order as proxmox-backup-client: payload archive first.
             var files = new List<ManifestFile> { await payload.CloseAsync(), await metadata.CloseAsync() };
-            await session.UploadManifestAsync(files, ct);
+            await session.UploadManifestAsync(files, request.Key, ct);
             await session.FinishAsync(ct);
             vss?.Complete();
             log.Info($"Snapshot committed: {Format.Bytes((long)files[0].Size)} of file data, " +
@@ -235,6 +251,20 @@ public static class BackupEngine
             if (previous is not null) await previous.DisposeAsync();
             if (storage is not null) await storage.DisposeAsync();
         }
+    }
+
+    /// <summary>
+    /// Why the previous snapshot's chunks cannot go into this one; null when they can. Referencing them would put
+    /// unencrypted data in an encrypted snapshot, or data this key cannot read. Same checks as the official client.
+    /// </summary>
+    internal static string? WhyNotReusable(BackupManifest previous, CryptKey? key)
+    {
+        var indexes = previous.Files.Where(f => f.Filename.EndsWith(".didx", StringComparison.Ordinal)).ToList();
+        if (key is null) return indexes.Any(f => f.IsEncrypted()) ? "it is encrypted and this one is not" : null;
+        if (indexes.Any(f => !f.IsEncrypted())) return "it is not encrypted";
+        if (previous.KeyFingerprint() != key.Fingerprint) return "it is encrypted with another key";
+        try { previous.VerifySignature(key); return null; }
+        catch (InvalidDataException) { return "its signature is not valid"; }
     }
 
     /// <summary>
@@ -328,7 +358,7 @@ internal sealed class PreviousArchive : IAsyncDisposable
 
     /// <summary>Opens the previous snapshot, or returns null (with a log line) when it cannot be used.</summary>
     public static async Task<PreviousArchive?> OpenAsync(PbsEndpoint ep, BackupWriterSession writer, string backupId,
-        DynamicIndex payloadIndex, IJobLog log, CancellationToken ct)
+        BackupManifest manifest, CryptKey? key, DynamicIndex payloadIndex, IJobLog log, CancellationToken ct)
     {
         BackupReaderSession? session = null;
         try
@@ -337,8 +367,8 @@ internal sealed class PreviousArchive : IAsyncDisposable
             session = await BackupReaderSession.OpenAsync(ep, BackupType.Host, backupId, time, ct);
             // The server only hands out chunks of an index that was downloaded in this same (reader) session;
             // the copy the writer session downloaded does not count.
-            var metadataIndex = await session.DownloadDynamicIndexAsync(BackupEngine.MetadataArchiveName, ct);
-            var reader = new PxarReader(new RemoteArchive(session, metadataIndex, cacheChunks: 64, readAhead: 4));
+            var metadataIndex = await session.DownloadDynamicIndexAsync(manifest, BackupEngine.MetadataArchiveName, ct);
+            var reader = new PxarReader(new RemoteArchive(session, metadataIndex, key, cacheChunks: 64, readAhead: 4));
             var root = await reader.GetRootAsync(ct);
             log.Info($"Comparing with the previous snapshot of {DateTimeOffset.FromUnixTimeSeconds(time).LocalDateTime:g}: " +
                      "unchanged files are not read again");
