@@ -65,10 +65,14 @@ public sealed class FileJobLog : IJobLog, IDisposable
     private void WriteLine(LogLevel level, string message)
     {
         string tag = level switch { LogLevel.Debug => "DEBUG", LogLevel.Info => "INFO ", LogLevel.Warning => "WARN ", _ => "ERROR" };
-        _writer.WriteLine($"{DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)} {tag} {message}");
+        try { _writer.WriteLine($"{DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)} {tag} {message}"); }
+        catch (IOException) { }   // a full disk, for example: a log that cannot be written must not end the backup
     }
 
-    public void Dispose() => _writer.Dispose();
+    public void Dispose()
+    {
+        try { _writer.Dispose(); } catch (IOException) { }
+    }
 }
 
 /// <summary>A log that just forwards to a delegate (used by the UI for restores).</summary>

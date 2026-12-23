@@ -16,6 +16,8 @@ public sealed class Scheduler(JobRunner runner, ILogger<Scheduler> logger) : Bac
     private DateTime _configStamp;
     private readonly DateTime _started = DateTime.Now;
     private DateTime _lastLogCleanup;
+    /// <summary>Handled slots that could not be saved (a full disk, for example), so that the job does not start again at every check.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTime> _unsavedSlots = new();
 
     public void Reload() => _configStamp = default;
 
@@ -67,7 +69,16 @@ public sealed class Scheduler(JobRunner runner, ILogger<Scheduler> logger) : Bac
             else
                 logger.LogInformation("Skipping missed run of '{Job}' at {Due}", job.Name, due);
 
-            JobRunner.UpdateState(job.Id, st => st.LastScheduledSlot = now);
+            try
+            {
+                JobRunner.UpdateState(job.Id, st => st.LastScheduledSlot = now);
+                _unsavedSlots.TryRemove(job.Id, out _);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _unsavedSlots[job.Id] = now;
+                logger.LogError(ex, "The schedule of '{Job}' could not be saved", job.Name);
+            }
         }
     }
 
@@ -75,7 +86,13 @@ public sealed class Scheduler(JobRunner runner, ILogger<Scheduler> logger) : Bac
     private DateTime? NextDue(JobConfig job, JobState s, DateTime now)
     {
         var baseline = s.LastScheduledSlot ?? (s.LastStarted is { } ls && ls > _started.AddDays(-30) ? ls : _started);
-        return job.Schedule.NextAfter(baseline, s.LastStarted);
+        var lastRun = s.LastStarted;
+        if (_unsavedSlots.TryGetValue(job.Id, out var slot))
+        {
+            if (slot > baseline) baseline = slot;
+            if (lastRun is null || slot > lastRun) lastRun = slot;
+        }
+        return job.Schedule.NextAfter(baseline, lastRun);
     }
 
     private AppConfig LoadConfig()

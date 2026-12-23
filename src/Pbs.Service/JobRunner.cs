@@ -49,7 +49,9 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        ApplyLogRetention(ConfigStore.Load().Settings.LogRetentionDays);
+        // A damaged configuration must not stop the service: the app has to be able to show and repair it.
+        try { ApplyLogRetention(ConfigStore.Load().Settings.LogRetentionDays); }
+        catch (Exception ex) { logger.LogError(ex, "The configuration could not be read"); }
         await foreach (var jobId in _queue.Reader.ReadAllAsync(stoppingToken))
         {
             lock (_lock)
@@ -63,6 +65,15 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogError(ex, "Unexpected failure running job {JobId}", jobId);
+            }
+            finally
+            {
+                // Always: a job that still counts as running is never started again.
+                lock (_lock)
+                {
+                    _active = null;
+                    _activeCts = null;
+                }
             }
         }
     }
@@ -89,14 +100,23 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
             _active = new ActiveRun(job.Id, job.Name, started, stats, null);
             _activeCts = cts;
         }
-        UpdateState(job.Id, s => { s.LastStarted = started; s.LastLogFile = logFile; });
-
-        BackupResult result;
-        using (var log = new FileJobLog(logFile, (level, msg) =>
+        void Listen(CoreLogLevel level, string msg)
         {
             if (level >= CoreLogLevel.Info) lastMessage = msg;
-        }) { Detailed = config.Settings.DetailedLogs })
+        }
+        // Problems with the log or the state file (a full disk, for example) are reported, but the backup still runs.
+        FileJobLog? file = null;
+        try { file = new FileJobLog(logFile, Listen) { Detailed = config.Settings.DetailedLogs }; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            logger.LogWarning(ex, "The log of backup job '{Job}' could not be created", job.Name);
+        }
+        Record(job, () => UpdateState(job.Id, s => { s.LastStarted = started; s.LastLogFile = file?.Path; }));
+
+        BackupResult result;
+        using (file)
+        {
+            IJobLog log = file ?? (IJobLog)new DelegateJobLog(Listen);
             log.Info($"Job '{job.Name}' started by Parachute service {Version}");
             try
             {
@@ -161,7 +181,7 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
                      $"({Format.Rate(result.Final.BytesRead, elapsed)}), uploaded {Format.Bytes(result.Final.BytesUploaded)}");
         }
 
-        UpdateState(job.Id, s =>
+        Record(job, () => UpdateState(job.Id, s =>
         {
             s.LastFinished = result.Finished.LocalDateTime;
             s.LastOutcome = result.Outcome;
@@ -170,10 +190,10 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
             if (result.Storage is { } storage) s.Storage = storage;
             if (result.SnapshotTime is { } t) s.LastSnapshotTime = t;
             if (result.Outcome is RunOutcome.Success or RunOutcome.Warning) s.LastSuccess = result.Finished.LocalDateTime;
-        });
-        RunHistory.Append(new RunRecord(job.Id, job.Name, "Backup", started, result.Finished.LocalDateTime, result.Outcome,
+        }));
+        Record(job, () => RunHistory.Append(new RunRecord(job.Id, job.Name, "Backup", started, result.Finished.LocalDateTime, result.Outcome,
             result.Error, result.Final.BytesRead, result.Final.BytesUploaded, result.Final.Files, result.Final.Warnings,
-            result.SnapshotTime, logFile));
+            result.SnapshotTime, file?.Path)));
         ApplyLogRetention(config.Settings.LogRetentionDays);
 
         // Event Log entries let monitoring tools pick up failures (Application log, source "Parachute").
@@ -192,11 +212,15 @@ public sealed class JobRunner(ILogger<JobRunner> logger) : BackgroundService
                 logger.LogError("Backup job '{Job}' failed: {Error}. Log: {Log}", job.Name, result.Error, logFile);
                 break;
         }
+    }
 
-        lock (_lock)
+    /// <summary>Saves something about a run. When that fails, the run itself still counts.</summary>
+    private void Record(JobConfig job, Action save)
+    {
+        try { save(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _active = null;
-            _activeCts = null;
+            logger.LogError(ex, "The state of backup job '{Job}' could not be saved", job.Name);
         }
     }
 

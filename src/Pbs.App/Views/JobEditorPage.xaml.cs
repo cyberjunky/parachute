@@ -445,7 +445,8 @@ public sealed partial class JobEditorPage : Page
         job.BackupId = BackupIdBox.Text.Trim();
         job.Sources = [.. _sources];
         job.UseDefaultExcludes = DefaultExcludesSwitch.IsOn;
-        job.Excludes = [.. ExcludesBox.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+        job.Excludes = [.. ExcludesBox.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(ExcludeFilter.ExpandVariables)];
         job.UseVss = VssSwitch.IsOn;
         job.ReuseUnchangedFiles = ReuseSwitch.IsOn;
         job.VerifyAfterBackup = VerifySwitch.IsOn;

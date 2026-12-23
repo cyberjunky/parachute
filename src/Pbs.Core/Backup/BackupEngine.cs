@@ -88,6 +88,9 @@ public static class BackupEngine
 
             var filter = new ExcludeFilter(request.Excludes, request.UseDefaultExcludes, request.UseDefaultExcludes);
             log.Info($"{filter.Count} exclusion rules active");
+            using (var account = System.Security.Principal.WindowsIdentity.GetCurrent())
+                foreach (var line in request.Excludes.Where(l => account.IsSystem && ExcludeFilter.UsesUserVariable(l)))
+                    log.Warning($"The exclusion {line.Trim()} does not work in the backup service, because it depends on who is signed in. Open the job and save it to correct this");
 
             // Connect before creating shadow copies: a wrong secret or missing permission fails in a second.
             Phase("Connecting to backup server");
@@ -193,17 +196,24 @@ public static class BackupEngine
             // The upload is done: no percentage from here on, the server does not report any.
             stats.EstimatedTotal = 0;
             double? verifyRate = null;
+            bool verifyFailed = false;
             long snapshotSize = files.Sum(f => (long)f.Size);
             if (request.VerifyAfterBackup)
             {
                 Phase("Backup saved, server is verifying");
                 if (request.VerifyRate is > 0 and var rate) stats.EstimateByTime(TimeSpan.FromSeconds(snapshotSize / rate));
-                if (await VerifyAsync(request, session.BackupTime, log, stats, ct) is { TotalSeconds: > 0 } took)
-                    verifyRate = snapshotSize / took.TotalSeconds;
+                var (failed, took) = await VerifyAsync(request, session.BackupTime, log, stats, ct);
+                verifyFailed = failed;
+                if (took is { TotalSeconds: > 0 } time) verifyRate = snapshotSize / time.TotalSeconds;
                 stats.EstimateByTime(null);
             }
 
-            if (request.Retention is { IsEmpty: false } retention)
+            if (verifyFailed && request.Retention is { IsEmpty: false })
+            {
+                // The older snapshots may be the only good ones.
+                log.Warning("Retention was skipped, because the new snapshot failed verification: no older snapshots were removed");
+            }
+            else if (request.Retention is { IsEmpty: false } retention)
             {
                 Phase("Applying retention");
                 if (!request.VerifyAfterBackup) await Task.Delay(TimeSpan.FromSeconds(2), ct);   // the server needs a moment to release the locks
@@ -269,9 +279,10 @@ public static class BackupEngine
 
     /// <summary>
     /// Runs the server's verification of the new snapshot (every chunk is read back and checked) and
-    /// waits for it. The result also shows in the PBS web interface. Returns the time it took when it passed.
+    /// waits for it. The result also shows in the PBS web interface. Returns the time it took when it passed, and
+    /// whether it found the snapshot damaged (not when the verification itself could not be run).
     /// </summary>
-    private static async Task<TimeSpan?> VerifyAsync(BackupRequest request, long backupTime, IJobLog log, BackupStats stats, CancellationToken ct)
+    private static async Task<(bool Failed, TimeSpan? Took)> VerifyAsync(BackupRequest request, long backupTime, IJobLog log, BackupStats stats, CancellationToken ct)
     {
         try
         {
@@ -298,7 +309,7 @@ public static class BackupEngine
             if (status.Exitstatus == "OK")
             {
                 log.Info($"Verification passed in {Format.Duration(watch.Elapsed)}");
-                return watch.Elapsed;
+                return (false, watch.Elapsed);
             }
             log.Warning($"Verification failed: {status.Exitstatus ?? "unknown result"}");
             stats.AddWarning();
@@ -307,14 +318,16 @@ public static class BackupEngine
                 foreach (var line in await api.GetTaskLogTailAsync(upid, 15, ct))
                     log.Warning($"  server: {line}");
             }
-            catch (Exception ex) when (ex is not OperationCanceledException) { log.Debug($"Task log unavailable: {ex.Message}"); }
+            catch (Exception ex) when (!ct.IsCancellationRequested) { log.Debug($"Task log unavailable: {ex.Message}"); }
+            return (true, null);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // Also a request that timed out, which HttpClient reports as a cancellation: the snapshot itself is saved.
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             log.Warning($"Verification could not be run: {ex.Message}");
             stats.AddWarning();
         }
-        return null;
+        return (false, null);
     }
 
     private static async Task PruneAsync(BackupRequest request, RetentionPolicy r, IJobLog log, BackupStats stats, CancellationToken ct)
@@ -328,7 +341,7 @@ public static class BackupEngine
             int removed = result.Count(x => !x.Keep);
             log.Info($"Retention: kept {result.Count - removed}, removed {removed} snapshot(s)");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)   // also a request that timed out
         {
             log.Warning($"Retention could not be applied: {ex.Message}");
             stats.AddWarning();
@@ -794,7 +807,7 @@ internal sealed class ArchiveWalker
             _stats.AddWarning();
         }
 
-        _pxar.EndFile();
+        _pxar.EndFile(incomplete: problem is not null);   // the next run must read it again
         _stats.AddFile();
     }
 

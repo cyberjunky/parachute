@@ -324,7 +324,8 @@ function Install-Package {
         if ($LASTEXITCODE -ne 0) { continue }
         $command = [Security.SecurityElement]::Escape("`"$exe`"")
         $xml = ($xml -join "`n") -replace '<Command>[^<]*</Command>', "<Command>$command</Command>" -replace 'Proxmox Backup Client', 'Parachute'
-        $file = Join-Path ([IO.Path]::GetTempPath()) "parachute-task-$([guid]::NewGuid().ToString('N')).xml"
+        # In the data folder, which only administrators can write to: in the temp folder another program could replace it.
+        $file = Join-Path $env:ProgramData "Parachute\task-$([guid]::NewGuid().ToString('N')).xml"
         [IO.File]::WriteAllText($file, $xml, [Text.Encoding]::Unicode)
         & schtasks.exe /Create /TN 'Parachute\Notification area' /XML $file /F | Out-Null
         $ok = $LASTEXITCODE -eq 0

@@ -116,21 +116,20 @@ public sealed class PxarEncoder
         if (!stat.IsRegularFile) throw new ArgumentException("Stat is not a regular file.", nameof(stat));
         byte[] utf8 = EncodeName(name);
         ulong fileStart = _pos;
-        WriteFilename(utf8);
-        WriteEntry(stat);
         Span<byte> hdr = stackalloc byte[PxarFormat.HeaderSize];
         PxarFormat.WriteHeader(hdr, PxarFormat.Payload, (ulong)PxarFormat.HeaderSize + size);
         if (_payloadSink is null)
         {
+            WriteFilename(utf8);
+            WriteEntry(stat);
             Emit(hdr);
         }
         else
         {
-            // Metadata gets a reference to the PAYLOAD record, which goes to the payload stream.
-            WritePayloadRef(_payloadPos, size);
+            // The metadata follows in EndFile, when it is known whether the contents are complete.
             EmitPayload(hdr);
         }
-        _file = new FileState(PxarFormat.HashFilename(utf8), fileStart, _pos, size);
+        _file = new FileState(utf8, stat, fileStart, _payloadPos - PxarFormat.HeaderSize, size);
     }
 
     public void WritePayload(ReadOnlySpan<byte> data)
@@ -145,15 +144,24 @@ public sealed class PxarEncoder
     /// <summary>Remaining payload bytes for the open file.</summary>
     public ulong PayloadRemaining => _file is { } f ? f.Size - f.Written : 0;
 
-    public void EndFile()
+    public void EndFile() => EndFile(incomplete: false);
+
+    /// <summary>Ends the file. With <paramref name="incomplete"/> a split archive marks it, so that its contents are not reused.</summary>
+    public void EndFile(bool incomplete)
     {
         var f = _file ?? throw new InvalidOperationException("No file is open.");
         if (f.Written != f.Size)
             throw new InvalidOperationException($"File payload incomplete ({f.Written} of {f.Size} bytes).");
         _file = null;
+        if (_payloadSink is not null)
+        {
+            // Metadata gets a reference to the PAYLOAD record in the payload stream.
+            WriteFilename(f.Name);
+            WriteEntry(incomplete ? f.Stat.AsIncomplete() : f.Stat);
+            WritePayloadRef(f.PayloadStart, f.Size);
+        }
         // Split: the goodbye item covers the metadata record only (as pxar's add_payload_ref does).
-        ulong end = _payloadSink is null ? _pos : f.MetadataEnd;
-        _dirs.Peek().Items.Add(new GoodbyeItem(f.NameHash, f.FileStart, end - f.FileStart));
+        _dirs.Peek().Items.Add(new GoodbyeItem(PxarFormat.HashFilename(f.Name), f.FileStart, _pos - f.FileStart));
     }
 
     /// <summary>Closes the root directory. The archive is complete afterwards.</summary>
@@ -265,11 +273,13 @@ public sealed class PxarEncoder
         public List<GoodbyeItem> Items { get; } = [];
     }
 
-    private sealed class FileState(ulong nameHash, ulong fileStart, ulong metadataEnd, ulong size)
+    private sealed class FileState(byte[] name, PxarStat stat, ulong fileStart, ulong payloadStart, ulong size)
     {
-        public ulong NameHash { get; } = nameHash;
+        public byte[] Name { get; } = name;
+        public PxarStat Stat { get; } = stat;
         public ulong FileStart { get; } = fileStart;
-        public ulong MetadataEnd { get; } = metadataEnd;
+        /// <summary>Split archives: where the PAYLOAD record starts in the payload stream.</summary>
+        public ulong PayloadStart { get; } = payloadStart;
         public ulong Size { get; } = size;
         public ulong Written { get; set; }
     }

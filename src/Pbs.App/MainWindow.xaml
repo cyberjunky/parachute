@@ -19,6 +19,9 @@
               IsPaneToggleButtonVisible="True"
               BackRequested="OnBackRequested"
               PaneToggleRequested="OnPaneToggleRequested">
+      <TitleBar.Resources>
+        <x:Double x:Key="TitleBarCompactHeight">48</x:Double>
+      </TitleBar.Resources>
       <TitleBar.IconSource>
         <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon.png" />
       </TitleBar.IconSource>

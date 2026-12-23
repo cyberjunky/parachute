@@ -92,6 +92,18 @@ public sealed class ExcludeFilter
         return result;
     }
 
+    /// <summary>
+    /// Replaces variables such as %USERPROFILE% with the folders of the signed-in user. Done when a job is saved:
+    /// backups run in the service, where these variables point to the folders of the SYSTEM account.
+    /// </summary>
+    public static string ExpandVariables(string line) =>
+        line.TrimStart().StartsWith('#') ? line : Environment.ExpandEnvironmentVariables(line);
+
+    /// <summary>True when a pattern has a variable that differs per user, so that it cannot work in the service.</summary>
+    public static bool UsesUserVariable(string line) =>
+        !line.TrimStart().StartsWith('#') && Regex.IsMatch(line,
+            "%(USERPROFILE|USERNAME|HOMEPATH|APPDATA|LOCALAPPDATA|TEMP|TMP|OneDrive[A-Za-z]*)%", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     private readonly List<string> _namePatterns = [];
     private readonly List<Regex> _pathPatterns = [];
 

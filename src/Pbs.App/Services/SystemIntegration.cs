@@ -158,14 +158,18 @@ public static class SignInTask
               <Actions Context="Author"><Exec><Command>"{SecurityElement.Escape(Command)}"</Command><Arguments>--tray</Arguments></Exec></Actions>
             </Task>
             """;
-        string file = Path.Combine(Path.GetTempPath(), $"pbs-task-{Guid.NewGuid():N}.xml");
-        File.WriteAllText(file, xml, System.Text.Encoding.Unicode);
+        // Not in the temp folder: programs without administrator rights could replace the file there before it is
+        // read, and the task runs with those rights. Only administrators can write to the data folder.
+        string file = Path.Combine(AppPaths.DataDirectory, $"task-{Guid.NewGuid():N}.xml");
         try
         {
+            AppPaths.EnsureDataDirectory();
+            File.WriteAllText(file, xml, System.Text.Encoding.Unicode);
             var (code, output) = RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{file}\" /F");
             return (code == 0, output);
         }
-        finally { File.Delete(file); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (false, ex.Message); }
+        finally { try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
     }
 
     public static (bool Ok, string Output) Disable()

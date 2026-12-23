@@ -201,7 +201,9 @@ public static class RestoreEngine
                             break;
                     }
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                // Damaged or missing data on the server costs this file only; a lost connection ends the restore.
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                    or InvalidDataException or System.Security.Cryptography.CryptographicException or PbsException)
                 {
                     errors++;
                     log.Warning($"{dest}: {ex.Message}");
@@ -327,7 +329,8 @@ public static class RestoreEngine
             if (attrs is not (FileAttributes.Directory or FileAttributes.Normal))
                 File.SetAttributes(path, attrs);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* data matters more than metadata */ }
+        // ArgumentOutOfRange: a time that Windows cannot store. The data matters more than the metadata.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException) { }
     }
 
     /// <summary>/C/Users/x → C:\Users\x for archives written by this client; null otherwise.</summary>

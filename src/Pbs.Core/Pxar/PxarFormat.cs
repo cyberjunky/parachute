@@ -73,6 +73,12 @@ public readonly record struct PxarStat(ulong Mode, ulong Flags, uint Uid, uint G
     public DateTimeOffset MTime =>
         DateTimeOffset.FromUnixTimeSeconds(MTimeSeconds).AddTicks(MTimeNanos / 100);
 
+    /// <summary>
+    /// The same metadata, marked so that it never equals that of a file on disk: Windows times are multiples of 100 ns.
+    /// The next backup then reads the file again instead of reusing an incomplete copy. The restored time is the same.
+    /// </summary>
+    public PxarStat AsIncomplete() => this with { MTimeNanos = MTimeNanos / 100 * 100 + 1 };
+
     public void WriteTo(Span<byte> dst)
     {
         BinaryPrimitives.WriteUInt64LittleEndian(dst, Mode);

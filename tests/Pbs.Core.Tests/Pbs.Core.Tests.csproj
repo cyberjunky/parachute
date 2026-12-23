@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Pbs.Core\Pbs.Core.csproj" />
+    <ProjectReference Include="..\..\src\Pbs.Service\Pbs.Service.csproj" />
   </ItemGroup>
 </Project>

@@ -437,6 +437,7 @@ public sealed partial class RestorePage : Page
         _restoreCts = new CancellationTokenSource();
         var ct = _restoreCts.Token;
         RestoreButton.IsEnabled = false;
+        CancelButton.IsEnabled = true;   // the previous restore may have been cancelled
         CancelButton.Visibility = Visibility.Visible;
         RestoreProgress.Visibility = Visibility.Visible;
         RestoreProgress.IsIndeterminate = true;

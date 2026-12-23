@@ -2,6 +2,28 @@
 
 All notable changes to Parachute are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.9] - 2026-12-23
+
+### Security
+
+- The sign-in task is no longer registered from a file in the temp folder, where another program could have replaced it to get administrator rights.
+
+### Changed
+
+- When the server finds the new snapshot damaged during verification, the job's retention is skipped, so that good older snapshots stay.
+- Variables such as `%USERPROFILE%` in a job's exclusions are replaced with your own folders when you save the job. In the backup service they pointed to the folders of the SYSTEM account. The log warns about jobs that still have them.
+
+### Fixed
+
+- A file that could only be read in part was stored incomplete, and later backups reused that copy without a warning as long as the file did not change. It is now read again in the next backup.
+- A job did not start any more, until the service restarted, after its log or state could not be written once. A scheduled job also no longer starts again at every check when its state cannot be saved.
+- One damaged chunk on the server ended a whole restore. Now only the files in it are skipped, with a warning.
+- The data folder could be set aside, with all jobs in it, when a file in it was deleted during the security check.
+- A backup was reported as failed when the server took too long to answer during verification or retention, although the snapshot was saved.
+- *Cancel restore* could be used only once until the app was restarted.
+- The service did not start with a damaged configuration file.
+- The buttons of the window were higher than the title bar.
+
 ## [1.1.8] - 2026-12-18
 
 ### Added
@@ -126,6 +148,7 @@ All notable changes to Parachute are listed here. The format follows [Keep a Cha
 
 - First version in this repository: backup jobs with Volume Shadow Copy, scheduling, restore, the notification area icon and the MSIX package.
 
+[1.1.9]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.9
 [1.1.8]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.8
 [1.1.7]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.7
 [1.1.6]: https://github.com/cyberjunky/parachute/releases/tag/v1.1.6

@@ -46,42 +46,52 @@ public static class DataFolderSecurity
     /// </summary>
     public static bool IsTrusted(string path, out string reason)
     {
-        try
+        for (int attempt = 1; ; attempt++)
         {
-            var attrs = GetAttributes(path);
-            if (attrs is null) { reason = "it does not exist"; return false; }
-            if ((attrs.Value & FileAttributes.Directory) == 0) { reason = "it is a file, not a folder"; return false; }
-
-            var root = new DirectoryInfo(path);
-            if (FindReparsePoint(root) is { } link) { reason = $"it contains a link ({link})"; return false; }
-
-            var security = root.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
-            var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
-            if (!IsTrustedOwner(owner)) { reason = $"it is owned by {Describe(owner)}"; return false; }
-            if (HasProtectedAcl(security)) { reason = ""; return true; }
-
-            foreach (var item in Walk(root))
+            try { return Check(path, out reason); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or InvalidOperationException)
             {
-                var itemOwner = item switch
-                {
-                    DirectoryInfo d => d.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)),
-                    FileInfo f => f.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)),
-                    _ => null,
-                } as SecurityIdentifier;
-                if (!IsTrustedOwner(itemOwner))
-                {
-                    reason = $"{item.FullName} is owned by {Describe(itemOwner)}";
-                    return false;
-                }
+                // The app and the service both work in this folder, so a file can change during the check. An untrusted
+                // folder is moved aside with all jobs in it: only conclude that when the problem stays.
+                if (attempt < CheckAttempts) { Thread.Sleep(50); continue; }
+                reason = $"it cannot be checked ({ex.Message})";
+                return false;
             }
-            reason = "";
-            return true;
         }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or InvalidOperationException)
+    }
+
+    private const int CheckAttempts = 5;
+
+    private static bool Check(string path, out string reason)
+    {
+        var attrs = GetAttributes(path);
+        if (attrs is null) { reason = "it does not exist"; return false; }
+        if ((attrs.Value & FileAttributes.Directory) == 0) { reason = "it is a file, not a folder"; return false; }
+
+        var root = new DirectoryInfo(path);
+        if (FindReparsePoint(root) is { } link) { reason = $"it contains a link ({link})"; return false; }
+
+        var security = root.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+        var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        if (!IsTrustedOwner(owner)) { reason = $"it is owned by {Describe(owner)}"; return false; }
+        if (HasProtectedAcl(security)) { reason = ""; return true; }
+
+        foreach (var item in Walk(root))
         {
-            reason = $"it cannot be checked ({ex.Message})";
-            return false;
+            var itemOwner = item switch
+            {
+                DirectoryInfo d => d.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)),
+                FileInfo f => f.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)),
+                _ => null,
+            } as SecurityIdentifier;
+            if (!IsTrustedOwner(itemOwner))
+            {
+                reason = $"{item.FullName} is owned by {Describe(itemOwner)}";
+                return false;
+            }
         }
+        reason = "";
+        return true;
     }
 
     /// <summary>The first reparse point (junction, symbolic link, mount point) at or below the folder, if any.</summary>
@@ -101,23 +111,28 @@ public static class DataFolderSecurity
     {
         foreach (var item in Walk(root))
         {
-            if ((item.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-            FileSystemSecurity security = item is DirectoryInfo d
-                ? d.GetAccessControl(AccessControlSections.Access)
-                : ((FileInfo)item).GetAccessControl(AccessControlSections.Access);
-            bool readable = readableFolder is not null && item is DirectoryInfo
-                && string.Equals(item.FullName.TrimEnd('\\'), readableFolder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-            var remove = security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier))
-                .Cast<FileSystemAccessRule>()
-                .Where(rule => !(readable && IsReadOnlyGrant(rule)))
-                .ToList();
-            if (!security.AreAccessRulesProtected && remove.Count == 0) continue;
-
-            security.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
-            foreach (var rule in remove) security.RemoveAccessRuleSpecific(rule);
-            if (item is DirectoryInfo dir) dir.SetAccessControl((DirectorySecurity)security);
-            else ((FileInfo)item).SetAccessControl((FileSecurity)security);
+            UnlessDeleted(() => { ResetAcl(item, readableFolder); return true; });
         }
+    }
+
+    private static void ResetAcl(FileSystemInfo item, string? readableFolder)
+    {
+        if ((item.Attributes & FileAttributes.ReparsePoint) != 0) return;
+        FileSystemSecurity security = item is DirectoryInfo d
+            ? d.GetAccessControl(AccessControlSections.Access)
+            : ((FileInfo)item).GetAccessControl(AccessControlSections.Access);
+        bool readable = readableFolder is not null && item is DirectoryInfo
+            && string.Equals(item.FullName.TrimEnd('\\'), readableFolder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        var remove = security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>()
+            .Where(rule => !(readable && IsReadOnlyGrant(rule)))
+            .ToList();
+        if (!security.AreAccessRulesProtected && remove.Count == 0) return;
+
+        security.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
+        foreach (var rule in remove) security.RemoveAccessRuleSpecific(rule);
+        if (item is DirectoryInfo dir) dir.SetAccessControl((DirectorySecurity)security);
+        else ((FileInfo)item).SetAccessControl((FileSecurity)security);
     }
 
     private const FileSystemRights ReadRights = FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize;
@@ -156,11 +171,26 @@ public static class DataFolderSecurity
         pending.Push(root);
         while (pending.TryPop(out var dir))
         {
-            foreach (var item in dir.EnumerateFileSystemInfos("*", OneLevel))
+            var items = dir == root ? dir.GetFileSystemInfos("*", OneLevel) : UnlessDeleted(() => dir.GetFileSystemInfos("*", OneLevel));
+            foreach (var item in items ?? [])
             {
                 yield return item;
                 if (item is DirectoryInfo sub && (item.Attributes & FileAttributes.ReparsePoint) == 0) pending.Push(sub);
             }
+        }
+    }
+
+    /// <summary>
+    /// Runs something on an item inside the folder; default when the item was deleted meanwhile, such as a .tmp file or an
+    /// old logs folder. While Windows is still deleting it, access is denied: only when that stays is it a real problem.
+    /// </summary>
+    private static T? UnlessDeleted<T>(Func<T> action)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try { return action(); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return default; }
+            catch (UnauthorizedAccessException) when (attempt < CheckAttempts) { Thread.Sleep(20); }
         }
     }
 
